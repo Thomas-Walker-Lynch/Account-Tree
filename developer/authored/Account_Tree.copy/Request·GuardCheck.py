@@ -9,14 +9,19 @@ the definition in Request·Language.py. They are LIST__CHECK:
                their instruction takes: an account name, a display whose
                texts are empty or of the form each takes, a terminal type,
                a list of account names, none twice; an account to be made
-               has a parent
+               has a parent; a file path without a control character, a
+               transfer's options among those Transfer.py names
   constraint   the predicates at the top of the guard, Request·Guard.py:
                is__allowed_account
   record       what the account tree allows, read from the system database
                and the storage databases: the asking account is an account
                a person uses, kept by Account-Tree; and for each request:
                  enter                the account is below it, active, and
-                 window_open          has its home mounted
+                 window_open          has its home mounted, and no transfer
+                 file_open            holds it
+                 file_list            each account is the asking account or
+                 file_copy            below it, active, with its home mounted;
+                                      for a copy, no transfer holds either
                  make_child_account   the parent is the asking account or
                                       below it, and active; the name is free;
                                       the limits of the parent and of each
@@ -67,8 +72,11 @@ from Common import SEPARATOR ,valid_name
 import Request·Record as record
 import Sound
 import SystemAccount as sa
+import Transfer
 
 TEXT__CONNECTION__LENGTH_MAX = 65536
+FILE_PATH__LENGTH_MAX = 4096
+FILE_PATH__COUNT_MAX = 1000
 
 PATTERN__DISPLAY = re.compile(r":[0-9]{1,4}(\.[0-9]{1,2})?")
 PATTERN__TERMINAL_TYPE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
@@ -85,6 +93,24 @@ def path__problem(value ,what):
   if os.path.normpath(value) != value:
     return f"{what} {value!r} is not in normal form"
   return None
+
+def file_path__problem(value):
+  "a path a file request names, absolute or from an account's home; empty is the home"
+  if len(value) > FILE_PATH__LENGTH_MAX:
+    return f"a path is at most {FILE_PATH__LENGTH_MAX} characters"
+  if has__control(value) or "\0" in value:
+    return f"the path {clean(value)} holds a control character"
+  return None
+
+def file_option__problem(option):
+  list__problem = []
+  if option["exist"] not in Transfer.LIST__EXIST:
+    list__problem.append(f"exist {clean(repr(option['exist']))} is none of {', '.join(Transfer.LIST__EXIST)}")
+  if option["merge"] not in Transfer.LIST__MERGE:
+    list__problem.append(f"merge {clean(repr(option['merge']))} is none of {', '.join(Transfer.LIST__MERGE)}")
+  if option["quiet"] not in Transfer.LIST__QUIET:
+    list__problem.append(f"quiet {clean(repr(option['quiet']))} is none of {', '.join(Transfer.LIST__QUIET)}")
+  return list__problem
 
 def display__problem(display):
   list__problem = []
@@ -167,6 +193,32 @@ def check_language(list__instruction_view ,data ,constraint ,gate_invoking_accou
         list__problem.append(at + f"the connection table is longer than {TEXT__CONNECTION__LENGTH_MAX} characters")
       if any(ord(c) < 0x20 and c not in "\n\t" for c in text):
         list__problem.append(at + "the connection table holds a control character")
+  elif view.operation in ("file_list" ,"file_copy" ,"file_open"):
+    at = f"@{view.index} {view.operation}: "
+    value = literal(view)
+    if view.operation == "file_copy":
+      list__account ,list__path = [value[0] ,value[2]] ,value[1] + [value[3]]
+      if not value[1]:
+        list__problem.append(at + "no item to copy is given")
+      if len(value[1]) > FILE_PATH__COUNT_MAX:
+        list__problem.append(at + f"at most {FILE_PATH__COUNT_MAX} items are copied at once")
+      list__problem += [at + p for p in file_option__problem(value[4])]
+    else:
+      list__account ,list__path = [value[0]] ,[value[1]]
+    for name in list__account:
+      problem = valid_name(name)
+      if problem:
+        list__problem.append(at + f"account {clean(repr(name))}: {problem}")
+    for path in list__path:
+      problem = file_path__problem(path)
+      if problem:
+        list__problem.append(at + problem)
+    if view.operation == "file_open":
+      if not value[1]:
+        list__problem.append(at + "no file to open is given")
+      list__problem += [at + p for p in display__problem(value[2])]
+      if not value[2]["display"] and not value[2]["wayland_display"]:
+        list__problem.append(at + "no display is given, so there is nothing to open the file on")
   elif view.operation in ("sound_bus_set" ,"sound_bus_remove"):
     at = f"@{view.index} {view.operation}: "
     value = literal(view)
@@ -197,8 +249,16 @@ def check_record(list__instruction_view ,data ,constraint ,gate_invoking_account
     for view in list__instruction_view:
       at = f"@{view.index} {view.operation}: "
       value = literal(view)
-      if view.operation in ("enter" ,"window_open"):
+      if view.operation in ("enter" ,"window_open" ,"file_open"):
         list__problem += [at + p for p in record.account__below(system_db ,gate_invoking_account ,value[0])]
+        list__problem += [at + p for p in hold__problem(value[0])]
+      elif view.operation in ("file_list" ,"file_copy"):
+        list__name = [value[0]] if view.operation == "file_list" else [value[0] ,value[2]]
+        for name in dict.fromkeys(list__name):
+          if name != gate_invoking_account:
+            list__problem += [at + p for p in record.account__below(system_db ,gate_invoking_account ,name)]
+          if view.operation == "file_copy":
+            list__problem += [at + p for p in hold__problem(name)]
       elif view.operation == "make_child_account":
         list__problem += [at + p for p in record.child_account__make__problem(system_db ,gate_invoking_account ,value[0])]
       elif view.operation == "deallocate":
@@ -226,6 +286,13 @@ def check_record(list__instruction_view ,data ,constraint ,gate_invoking_account
     return list__problem
   finally:
     system_db.close()
+
+def hold__problem(name):
+  "a transfer holds the account: it is not entered, opened, or in a second transfer until the first ends"
+  holder = Transfer.lock__holder(name)
+  if holder is None:
+    return []
+  return [f"{name} is held by a transfer, process {holder}, until it ends"]
 
 def sound__problem(system_db ,asking ,operation ,value):
   """
@@ -315,7 +382,7 @@ def display_file__problem(system_db ,fpa__checked ,what ,asking ,is__kind ,kind 
 
 def check_filesystem(list__instruction_view ,data ,constraint ,gate_invoking_account):
   asking = pwd.getpwnam(gate_invoking_account)
-  list__view = [view for view in list__instruction_view if view.operation in ("enter" ,"window_open")]
+  list__view = [view for view in list__instruction_view if view.operation in ("enter" ,"window_open" ,"file_open")]
   if not list__view:
     return []
   try:
@@ -326,7 +393,7 @@ def check_filesystem(list__instruction_view ,data ,constraint ,gate_invoking_acc
     list__problem = []
     for view in list__view:
       at = f"@{view.index} {view.operation}: "
-      display = literal(view)[1]
+      display = literal(view)[2 if view.operation == "file_open" else 1]
       if display["wayland_display"]:
         problem ,owner = display_file__problem(system_db ,display["wayland_display"] ,"Wayland socket" ,asking
                                                ,stat.S_ISSOCK ,"socket" ,os.R_OK | os.W_OK)

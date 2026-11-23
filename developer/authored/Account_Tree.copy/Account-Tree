@@ -83,6 +83,46 @@ Usage: Account-Tree <command> [argument ...]
   sound bus remove <bus>
                        remove a bus no connection table names; for the login
                        account
+  file list <account>:<path>
+                       print the entries of a directory of <account>
+  file copy <account>:<path> ... <account>:<path> [<option> ...]
+  file move <account>:<path> ... <account>:<path> [<option> ...]
+                       copy, or move, the items named into the last
+                       <account>:<path>, a directory, or, for one item, the
+                       name it is to have in a directory. Each item is read
+                       under its account and made under the target's, which
+                       owns what it makes. Both accounts are this one or below
+                       it. A link is copied as a link; a socket or device file
+                       is not copied. The options, for an item that exists at
+                       the destination:
+                         refuse           stop before anything is placed; the
+                                          default
+                         replace          the new item takes its place
+                         rename           the new item is placed as name (1)
+                         merge            overlay directories; an entry that
+                                          exists in both is decided by one of
+                         merge-skip       left as it is; merge alone is this
+                         merge-update     replaced when the new one is newer
+                         merge-clobber    replaced
+                         merge-rename     placed as name (1)
+                       and
+                         outside-link     copy a link that leads outside what
+                                          is copied; refused without it
+                         setuid           keep setuid and setgid bits; refused
+                                          without it
+                         live             leave the child accounts running;
+                                          without it every process of each side
+                                          that is a child account, not this one
+                                          and not a login account, is ended, and
+                                          the account cannot be entered until
+                                          the copy ends
+  file open <account>:<path>
+                       open a file of <account> with the program the desktop
+                       gives its kind, started under <account>, on your display
+
+<account>:<path> names a file of an account: the path is from the account's
+home unless it begins with /, and <account>: alone names the home. Account
+names hold no colon, so the first one ends the account's name.
 
 An <account> is named relative to the current account, the one this program
 runs under, or, with a leading '·', absolutely, from root. Run under Thomas:
@@ -459,6 +499,87 @@ def command__sound(rest):
   except composer.RequestError as error:
     return request_error(error)
 
+def file_argument(text):
+  """
+  (absolute account name ,path) of an <account>:<path> argument, or None,
+  after saying why
+  """
+  if ":" not in text:
+    print(f"Error: {text!r} is not <account>:<path>." ,file=sys.stderr)
+    return None
+  account ,path = text.split(":" ,1)
+  name = account_name(account)
+  if name is None: return None
+  return name ,path
+
+FILE_OPTION__WORD = {
+  "refuse": ("exist" ,"refuse") ,"replace": ("exist" ,"replace") ,"rename": ("exist" ,"rename")
+  ,"merge": ("exist" ,"merge")
+  ,"merge-skip": ("merge" ,"skip") ,"merge-update": ("merge" ,"update")
+  ,"merge-clobber": ("merge" ,"clobber") ,"merge-rename": ("merge" ,"rename")
+  ,"outside-link": ("is__outside_link" ,True) ,"setuid": ("is__setuid" ,True) ,"live": ("quiet" ,"live")
+}
+
+def file_option__of(list__word):
+  "the file_option of the option words, or None after saying which word is not one"
+  option = {}
+  for word in list__word:
+    if word not in FILE_OPTION__WORD:
+      print(f"Error: {word!r} is not a copy option." ,file=sys.stderr)
+      return None
+    key ,value = FILE_OPTION__WORD[word]
+    option[key] = value
+    if key == "merge":
+      option["exist"] = "merge"
+  return option
+
+def entry__print(listing):
+  "print a file_listing: its path, then a line for each entry, its kind, size, time and name"
+  import time
+  print(listing["path"])
+  for entry in listing["list__entry"]:
+    when = time.strftime("%Y-%m-%d %H:%M" ,time.localtime(entry["mtime"]))
+    name = entry["name"] + ("/" if entry["kind"] == "directory" else "") + (f" -> {entry['link']}" if entry["link"] else "")
+    print(f"  {entry['kind']:<10}{entry['size']:>12}  {when}  {name}")
+
+def command__file(rest):
+  import Request·Composer as composer
+  if not rest or rest[0] not in ("list" ,"copy" ,"move" ,"open"):
+    print("Error: file is given list, copy, move or open." ,file=sys.stderr)
+    return 1
+  word ,rest = rest[0] ,rest[1:]
+  try:
+    if word in ("list" ,"open"):
+      if len(rest) != 1:
+        print(f"Error: file {word} is given one <account>:<path>." ,file=sys.stderr); return 1
+      named = file_argument(rest[0])
+      if named is None: return 1
+      if word == "list":
+        entry__print(composer.file_list(*named))
+      else:
+        if not named[1]:
+          print("Error: file open is given a file, not a home." ,file=sys.stderr); return 1
+        report(composer.file_open(*named))
+      return 0
+    list__argument = [a for a in rest if ":" in a]
+    list__word = [a for a in rest if ":" not in a]
+    if len(list__argument) < 2:
+      print(f"Error: file {word} is given at least one item and a destination, each <account>:<path>." ,file=sys.stderr)
+      return 1
+    list__named = [file_argument(a) for a in list__argument]
+    if None in list__named: return 1
+    option = file_option__of(list__word)
+    if option is None: return 1
+    option["is__move"] = word == "move"
+    source = {name for name ,_ in list__named[:-1]}
+    if len(source) != 1:
+      print(f"Error: the items of one {word} are of one account." ,file=sys.stderr); return 1
+    target_name ,target_path = list__named[-1]
+    report(composer.file_copy(source.pop() ,[path for _ ,path in list__named[:-1]] ,target_name ,target_path ,option))
+    return 0
+  except composer.RequestError as error:
+    return request_error(error)
+
 COMMAND = {
   "window": command__window,
   "list": command__list,
@@ -468,6 +589,7 @@ COMMAND = {
   "account": command__account,
   "share": command__share,
   "sound": command__sound,
+  "file": command__file,
 }
 
 def CLI(argv=None):

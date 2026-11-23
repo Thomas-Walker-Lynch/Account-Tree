@@ -64,6 +64,21 @@ who asked and what the account tree allows. A journal holds one request.
                        lines in force and its FIFOs, or, for the login
                        account, every FIFO of the tree and the device
                        connections in force
+  file_list(account_name ,file_path ,>file_listing)
+                       the entries of a directory of account_name, the asking
+                       account or one below it, read under account_name; a
+                       path without a leading / is from its home
+  file_copy(account_name ,list__file_path ,account_name ,file_path ,file_option)
+                       copy, or with file_option's is__move move, the items of
+                       the first account into the directory file_path of the
+                       second, each read under the first and made under the
+                       second; both accounts are the asking account or below
+                       it. See Transfer.py for the options
+  file_open(account_name ,file_path ,display)
+                       open a file of account_name with the program the desktop
+                       gives its kind, xdg-open, started as a session of
+                       account_name on the asking account's display, as
+                       window_open starts a window
 """
 
 NAME = "Request"
@@ -98,6 +113,13 @@ DEFINITION = {
     ,["route" ,["dictionary" ,["is__hub" ,"boolean"] ,["list__bus" ,["list" ,"route_bus"]]
                 ,["list__line" ,["list" ,"route_line"]] ,["list__fifo" ,["list" ,"route_fifo"]]
                 ,["list__device" ,["list" ,"route_device"]]]]
+    ,["file_path" ,"text"]
+    ,["list__file_path" ,["list" ,"text"]]
+    ,["file_option" ,["dictionary" ,["exist" ,"text"] ,["merge" ,"text"] ,["is__move" ,"boolean"]
+                      ,["is__outside_link" ,"boolean"] ,["is__setuid" ,"boolean"] ,["quiet" ,"text"]]]
+    ,["file_entry" ,["dictionary" ,["name" ,"text"] ,["kind" ,"text"] ,["size" ,"integer"] ,["mtime" ,"integer"]
+                     ,["mode" ,"integer"] ,["link" ,"text"]]]
+    ,["file_listing" ,["dictionary" ,["path" ,"text"] ,["list__entry" ,["list" ,"file_entry"]]]]
   ]
   ,"list__format": [
     ["format__enter" ,["in" ,"account_name"] ,["in" ,"display"] ,["in" ,"terminal_type"] ,["out" ,"session"]]
@@ -111,8 +133,12 @@ DEFINITION = {
     ,["format__sound_bus_set" ,["in" ,"bus__number"] ,["in" ,"bus__name"]]
     ,["format__sound_bus_remove" ,["in" ,"bus__number"]]
     ,["format__sound_route_show" ,["out" ,"route"]]
+    ,["format__file_list" ,["in" ,"account_name"] ,["in" ,"file_path"] ,["out" ,"file_listing"]]
+    ,["format__file_copy" ,["in" ,"account_name"] ,["in" ,"list__file_path"] ,["in" ,"account_name"] ,["in" ,"file_path"]
+      ,["in" ,"file_option"]]
+    ,["format__file_open" ,["in" ,"account_name"] ,["in" ,"file_path"] ,["in" ,"display"]]
   ]
-  ,"list__result": ["session" ,"made" ,"sound" ,"route"]
+  ,"list__result": ["session" ,"made" ,"sound" ,"route" ,"file_listing"]
   ,"map__instruction": {
     "enter": "format__enter"
     ,"window_open": "format__window_open"
@@ -128,5 +154,8 @@ DEFINITION = {
     ,"sound_bus_set": "format__sound_bus_set"
     ,"sound_bus_remove": "format__sound_bus_remove"
     ,"sound_route_show": "format__sound_route_show"
+    ,"file_list": "format__file_list"
+    ,"file_copy": "format__file_copy"
+    ,"file_open": "format__file_open"
   }
 }

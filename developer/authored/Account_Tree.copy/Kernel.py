@@ -13,6 +13,11 @@ ctypes, for the work that Account-Tree does on mounts, files and sessions.
                         the system uids that have a login session
   inotify__watch         a descriptor the kernel makes readable when a file is
                         written, and inotify__read, what it reports
+  rename__at             renameat2: a rename that refuses to replace, or that
+                        exchanges two entries in one step
+  flag__of               a file's inode flags, immutable and append only
+  mount__writable_only   in a new mount namespace, make every mount read-only
+                        but one directory
 
 home__mount uses the mount calls Linux has had since 5.12: open_tree clones the
 source as a detached mount, mount_setattr gives it its attributes and its
@@ -31,6 +36,7 @@ LIBC = ctypes.CDLL(None ,use_errno=True)
 SYS_open_tree = 428
 SYS_move_mount = 429
 SYS_mount_setattr = 442
+SYS_renameat2 = {"x86_64": 316 ,"aarch64": 276}.get(os.uname().machine)
 
 AT_FDCWD = -100
 AT_EMPTY_PATH = 0x1000
@@ -41,10 +47,19 @@ MOUNT_ATTR_NOSUID = 0x00000002
 MOUNT_ATTR_NODEV = 0x00000004
 MOUNT_ATTR_IDMAP = 0x00100000
 MNT_DETACH = 0x00000002
+MOUNT_ATTR_RDONLY = 0x00000001
+AT_RECURSIVE = 0x8000
+MS_BIND = 0x1000
+MS_REC = 0x4000
+MS_PRIVATE = 1 << 18
+
+RENAME_NOREPLACE = 1
+RENAME_EXCHANGE = 2
 
 FS_IOC_GETFLAGS = 0x80086601
 FS_IOC_SETFLAGS = 0x40086602
 FS_IMMUTABLE_FL = 0x00000010
+FS_APPEND_FL = 0x00000020
 
 IN_NONBLOCK = os.O_NONBLOCK
 IN_CLOEXEC = os.O_CLOEXEC
@@ -235,3 +250,62 @@ def inotify__read(fd):
       if mask & (IN_CLOSE_WRITE | IN_ATTRIB): is__written = True
       if mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED): is__ended = True
   return is__written ,is__ended
+
+
+# --------------------------------------------------------------------------------
+# renames and flags
+
+def rename__at(dirfd__from ,name__from ,dirfd__to ,name__to ,flag):
+  """
+  renameat2 on entries named relative to directory descriptors. With
+  RENAME_NOREPLACE it fails, EEXIST, when name__to exists, where rename would
+  silently replace it; with RENAME_EXCHANGE the two entries trade places in
+  one step, whatever each is, and both must exist. Neither follows a link at
+  either name: a link is moved as an entry.
+  """
+  if SYS_renameat2 is None:
+    raise KernelError(f"renameat2: no system call number known for {os.uname().machine}")
+  check(LIBC.syscall(SYS_renameat2 ,dirfd__from ,os.fsencode(name__from) ,dirfd__to ,os.fsencode(name__to) ,flag)
+        ,f"renameat2 {name__from} {name__to}")
+
+def flag__of(fd):
+  """
+  The inode flags of an open file, as lsattr shows them; FS_IMMUTABLE_FL and
+  FS_APPEND_FL are the ones that refuse a change even to the file's owner. 0
+  where the file system keeps none.
+  """
+  buffer = bytearray(struct.pack("i" ,0))
+  try:
+    fcntl.ioctl(fd ,FS_IOC_GETFLAGS ,buffer)
+  except OSError:
+    return 0
+  return struct.unpack("i" ,buffer)[0]
+
+
+# --------------------------------------------------------------------------------
+# a namespace in which one directory alone can be written
+
+def mount__writable_only(dirpa__writable):
+  """
+  Move this process into a new mount namespace in which every mount is
+  read-only except dirpa__writable. The namespace begins as a copy of this
+  process's mounts; the copies are made private first, so nothing done in it
+  reaches the system's. dirpa__writable is bound onto itself, which makes it
+  a mount of its own, then every mount below / is set read-only in one call,
+  mount_setattr with AT_RECURSIVE, and the bound directory alone is set
+  writable again. The setting is on the mounts, not on the files, so a
+  process here, root included, can write nowhere else, through any path.
+  The namespace ends with the last process in it. Needs root's rights.
+  """
+  os.unshare(os.CLONE_NEWNS)
+  check(LIBC.mount(b"none" ,b"/" ,None ,MS_REC | MS_PRIVATE ,None) ,"mount --make-rprivate /")
+  target = os.fsencode(str(dirpa__writable))
+  check(LIBC.mount(target ,target ,None ,MS_BIND ,None) ,f"mount --bind {dirpa__writable}")
+  attr = MountAttr()
+  attr.attr_set = MOUNT_ATTR_RDONLY
+  check(LIBC.syscall(SYS_mount_setattr ,AT_FDCWD ,b"/" ,AT_RECURSIVE ,ctypes.byref(attr) ,ctypes.sizeof(attr))
+        ,"mount_setattr / read-only")
+  attr = MountAttr()
+  attr.attr_clr = MOUNT_ATTR_RDONLY
+  check(LIBC.syscall(SYS_mount_setattr ,AT_FDCWD ,target ,0 ,ctypes.byref(attr) ,ctypes.sizeof(attr))
+        ,f"mount_setattr {dirpa__writable} writable")

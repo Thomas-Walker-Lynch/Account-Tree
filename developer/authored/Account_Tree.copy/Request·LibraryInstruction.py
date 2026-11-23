@@ -46,6 +46,7 @@ import Notice
 import Share
 import Sound
 import SystemAccount as sa
+import Transfer
 
 SHELL__DEFAULT = "/bin/sh"
 FPA__ACCOUNT_TREE = os.path.join(os.path.dirname(os.path.realpath(__file__)) ,"Account-Tree")
@@ -58,19 +59,6 @@ class RequestError(Exception):
 def shell__of(entry):
   "the login shell of a system account, or SHELL__DEFAULT when it names none"
   return entry.pw_shell if entry.pw_shell and os.path.isabs(entry.pw_shell) else SHELL__DEFAULT
-
-def slice__of(entry):
-  """
-  The cgroup slice systemd keeps an account's sessions and services in,
-  user-<uid>.slice. A unit systemd-run starts is placed in system.slice
-  unless told otherwise, even with PAMName=login, where PAM registers a login
-  session for it; then the shell enter starts, or the window window_open
-  starts, would sit outside its account's slice, and what is done to the
-  account's processes through the slice, such as freezing them or ending
-  them at a logout, would miss it. systemd makes the slice when a unit names
-  it, if the account has none yet.
-  """
-  return f"user-{entry.pw_uid}.slice"
 
 def session__environment(display):
   """
@@ -188,7 +176,7 @@ class LibraryInstruction:
                  ,'systemctl --user import-environment DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE 2>/dev/null; exec "$0" -l'
                  ,shell]
     run(self._log ,["systemd-run" ,"--quiet" ,"--collect" ,f"--unit={unit}" ,"--service-type=exec"
-                    ,f"--uid={child.pw_uid}" ,f"--gid={child.pw_gid}" ,f"--slice={slice__of(child)}"
+                    ,f"--uid={child.pw_uid}" ,f"--gid={child.pw_gid}"
                     ,"--property=PAMName=login"
                     ,f"--property=TTYPath={fpa__slave}"
                     ,"--property=StandardInput=tty" ,"--property=StandardOutput=tty" ,"--property=StandardError=tty"
@@ -211,20 +199,60 @@ class LibraryInstruction:
     child = sa.system_account(account_name)
     if child is None:
       raise RequestError(f"there is no system account {account_name}")
+    unit = self.session__start(child ,display ,"window" ,'exec "$0" window .' ,FPA__ACCOUNT_TREE)
+    self._log("opened" ,f"the window of {child.pw_name}, under {child.pw_name}, as the unit {unit}.service;"
+              f" what it writes is read with journalctl -u {unit}")
+
+  def session__start(self ,child ,display ,what ,script ,argument):
+    """
+    Start a session of the child account with no terminal, on display, given
+    to the child first: its login shell, so the program started finds the
+    programs and the Python a shell of the child's would, gives the display
+    to the child's user manager and runs script, with argument as $0.
+    Returns the unit's name.
+    """
     self.display__give(child ,display)
-    unit = f"Account-Tree_window-{child.pw_uid}-{secrets.token_hex(4)}"
+    unit = f"Account-Tree_{what}-{child.pw_uid}-{secrets.token_hex(4)}"
     _ ,list__setenv = session__environment(display)
     command = [shell__of(child) ,"-l" ,"-c"
-               ,'systemctl --user import-environment DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE 2>/dev/null; exec "$0" window .'
-               ,FPA__ACCOUNT_TREE]
+               ,"systemctl --user import-environment DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE 2>/dev/null; " + script
+               ,argument]
     run(self._log ,["systemd-run" ,"--quiet" ,"--collect" ,f"--unit={unit}" ,"--service-type=exec"
-                    ,f"--uid={child.pw_uid}" ,f"--gid={child.pw_gid}" ,f"--slice={slice__of(child)}"
+                    ,f"--uid={child.pw_uid}" ,f"--gid={child.pw_gid}"
                     ,"--property=PAMName=login"
                     ,"--property=StandardInput=null" ,"--property=StandardOutput=journal" ,"--property=StandardError=journal"
                     ,"--property=WorkingDirectory=~"
                     ,*list__setenv ,"--" ,*command]
-        ,f"the window of {child.pw_name}")
-    self._log("opened" ,f"the window of {child.pw_name}, under {child.pw_name}, as the unit {unit}.service;"
+        ,f"the {what} of {child.pw_name}")
+    return unit
+
+  # ------------------------------------------------------------------------------
+  # files
+
+  def file_list(self ,account_name ,file_path ,file_listing):
+    try:
+      file_listing.append(Transfer.listing__of(account_name ,file_path))
+    except Transfer.TransferError as error:
+      raise RequestError(f"listing {file_path or 'the home'} of {account_name}: {error}")
+
+  def file_copy(self ,source_name ,list__file_path ,target_name ,file_path ,file_option):
+    log = LogInterpreter(self._log)
+    verb = "moving" if file_option["is__move"] else "copying"
+    try:
+      is__done = Transfer.transfer(self._asking.pw_name ,source_name ,list__file_path ,target_name ,file_path
+                                   ,file_option ,log)
+    except Transfer.TransferError as error:
+      raise RequestError(f"{verb} from {source_name} to {target_name}: {error}")
+    if not is__done:
+      raise log.failure(f"{verb} from {source_name} to {target_name}")
+
+  def file_open(self ,account_name ,file_path ,display):
+    child = sa.system_account(account_name)
+    if child is None:
+      raise RequestError(f"there is no system account {account_name}")
+    fpa = Transfer.path__absolute(child ,file_path)
+    unit = self.session__start(child ,display ,"open" ,'exec xdg-open "$0"' ,fpa)
+    self._log("opened" ,f"{fpa} under {child.pw_name} with xdg-open, as the unit {unit}.service;"
               f" what it writes is read with journalctl -u {unit}")
 
   def make_child_account(self ,account_name ,made):

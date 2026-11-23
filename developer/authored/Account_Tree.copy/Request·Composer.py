@@ -244,3 +244,33 @@ def sound_bus_remove(bus__number):
 def sound_route_show():
   "Ask what this account's router is to do; the route value of Request·Language.py. Raises RequestError."
   return request("the request to show the route" ,"sound_route_show" ,[] ,"route")[0]
+
+FILE_OPTION__DEFAULT = {"exist": "refuse" ,"merge": "skip" ,"is__move": False
+                        ,"is__outside_link": False ,"is__setuid": False ,"quiet": "logout"}
+
+def file_list(account_name ,path):
+  """
+  Ask for the entries of a directory of account_name, path from its home when
+  not absolute; the file_listing value of Request·Language.py. Raises
+  RequestError.
+  """
+  return request(f"the request to list {path or 'the home'} of {account_name}" ,"file_list"
+                 ,[account_name ,path] ,"file_listing")[0]
+
+def file_copy(source_name ,list__path ,target_name ,path ,option=None):
+  """
+  Ask to copy, or with option is__move to move, the items list__path of
+  source_name into path of target_name. option holds any of the keys of
+  FILE_OPTION__DEFAULT; the others keep their default. Returns output. Raises
+  RequestError.
+  """
+  value = dict(FILE_OPTION__DEFAULT)
+  value.update(option or {})
+  verb = "move" if value["is__move"] else "copy"
+  return request(f"the request to {verb} from {source_name} to {target_name}" ,"file_copy"
+                 ,[source_name ,list(list__path) ,target_name ,path ,value])[1]
+
+def file_open(account_name ,path ,display=None):
+  "Ask to open a file of account_name under it, on this display. Returns output. Raises RequestError."
+  return request(f"the request to open {path} of {account_name}" ,"file_open"
+                 ,[account_name ,path ,display if display is not None else display__here()])[1]
