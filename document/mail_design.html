@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <title>ReasoningTechnology Mail Design</title>
+    <script>
+      {
+        let dirpr_library = null;
+        try{ dirpr_library = localStorage.getItem("RT.dirpr_library"); }catch(e){}
+        window.RT = window.RT || {};
+        RT.dirpr_library = RT.dirpr_library || dirpr_library || "https://style.ReasoningTechnology.com/Manuscript";
+        document.write('<script src="' + RT.dirpr_library + '/Core/RT-Manuscript_make.js"><\/script>');
+      }
+    </script>
+    <script>
+      window.RT.theme_preference('inverse_wheat');
+      window.RT.load('Layout/paginate');
+      window.RT.load('Layout/article_tech_ref');
+      window.RT.load('Element/theme_selector');
+    </script>
+  </head>
+  <body>
+    <RT·theme-selector></RT·theme-selector>
+    <RT·article>
+      <RT·title
+        author="Thomas Walker Lynch"
+        date="2026-11-23"
+        title="ReasoningTechnology Mail Design">
+      </RT·title>
+
+      <RT·TOC level="1-2"></RT·TOC>
+
+      <RT·section id="purpose">
+        <RT·name>Purpose</RT·name>
+        <p>
+          Mail for ReasoningTechnology is received by Postfix and Dovecot on a mail host and sent through SMTP2GO. This document records that setup as it stands, the work in hand (a mailbox for Travis, read with Thunderbird over IMAP), and the direction after it: submission through our own server, sender allowlists in place of tagged addresses, a Man-In-Grey mail configuration project, and a Node webmail.
+        </p>
+        <p>
+          The mail host is a Google Cloud VM today. It costs too much, and moving it to the SolaDrive server x6 is a separate task. The design does not depend on which machine is the mail host: the accounts, the Postfix and Dovecot configuration and the Maildirs move with it, and only the host address in DNS and the firewall setting change.
+        </p>
+      </RT·section>
+
+      <RT·section id="naming">
+        <RT·name>Naming</RT·name>
+        <p>
+          Names follow the RT naming convention (<RT·code>naming.html</RT·code> in RT-Style) wherever case can be mixed. Where case is ignored, as in domain names and the domain part of an address, the RT form is written: <RT·code>ReasoningTechnology.com</RT·code>, <RT·code>Travis@ReasoningTechnology.com</RT·code>. A name an outside party fixes keeps its form, as <RT·code>mail.smtp2go.com</RT·code> and the Postfix parameter names do.
+        </p>
+        <p>
+          Lower case is used only where a system requires it. Postfix’s local delivery agent folds the recipient name to lower case before it looks up the account, so a mailbox account is named in lower case (<RT·code>travis</RT·code>, <RT·code>mail_hub</RT·code>). Mail addressed to <RT·code>Travis@ReasoningTechnology.com</RT·code> still reaches it.
+        </p>
+      </RT·section>
+
+      <RT·section id="current-state">
+        <RT·name>Current state</RT·name>
+        <p>
+          Sending and receiving both work for ReasoningTechnology.com and Reasoning-Technology.com as of November 2026. Every incoming address is caught and delivered to one mailbox, <RT·code>mail_hub</RT·code>, which Thomas collects by POP3.
+        </p>
+
+        <svg viewBox="0 0 760 262" role="img" aria-label="Mail arrives at the mail host and leaves through SMTP2GO" style="width:100%; height:auto; color:inherit;" font-family="sans-serif" font-size="13">
+          <defs>
+            <marker id="mail-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+          </defs>
+          <text x="24" y="34" font-size="15" font-weight="600" fill="currentColor">Mail arrives at the mail host and leaves through SMTP2GO</text>
+          <g fill="none" stroke="currentColor" stroke-width="1.25" stroke-opacity="0.6">
+            <path d="M174 100H211" marker-end="url(#mail-arrow)"/>
+            <path d="M361 100H398" marker-end="url(#mail-arrow)"/>
+            <path d="M548 100H585" marker-end="url(#mail-arrow)"/>
+            <path d="M660 128V182" marker-end="url(#mail-arrow)"/>
+            <path d="M585 210H548" marker-end="url(#mail-arrow)"/>
+          </g>
+          <g fill="none" stroke="currentColor" stroke-width="1.25" stroke-opacity="0.6">
+            <rect x="24" y="72" width="150" height="56" rx="8"/>
+            <rect x="211" y="72" width="150" height="56" rx="8"/>
+            <rect x="398" y="72" width="150" height="56" rx="8"/>
+            <rect x="585" y="72" width="150" height="56" rx="8"/>
+            <rect x="585" y="182" width="150" height="56" rx="8"/>
+            <rect x="398" y="182" width="150" height="56" rx="8"/>
+          </g>
+          <g fill="currentColor" text-anchor="middle">
+            <text x="99" y="97" font-weight="600">Sender</text>
+            <text x="99" y="115" font-size="11.5" fill-opacity="0.75">any mail server</text>
+            <text x="286" y="97" font-weight="600">Postfix</text>
+            <text x="286" y="115" font-size="11.5" fill-opacity="0.75">mail host, port 25</text>
+            <text x="473" y="97" font-weight="600">Maildir</text>
+            <text x="473" y="115" font-size="11.5" fill-opacity="0.75">catch-all to mail_hub</text>
+            <text x="660" y="97" font-weight="600">Thunderbird</text>
+            <text x="660" y="115" font-size="11.5" fill-opacity="0.75">via Dovecot POP3</text>
+            <text x="660" y="207" font-weight="600">SMTP2GO</text>
+            <text x="660" y="225" font-size="11.5" fill-opacity="0.75">port 465, signs DKIM</text>
+            <text x="473" y="207" font-weight="600">Recipient</text>
+            <text x="473" y="225" font-size="11.5" fill-opacity="0.75">any mail server</text>
+          </g>
+          <text x="670" y="159" font-size="11.5" fill="currentColor" fill-opacity="0.75">sends</text>
+        </svg>
+
+        <p>
+          Incoming mail waits on the mail host until Thunderbird collects it; outgoing mail goes from Thunderbird to SMTP2GO and never passes through the mail host.
+        </p>
+
+        <RT·section id="domain">
+          <RT·name>Domain</RT·name>
+          <p>
+            Postfix accepts mail for four domains, listed in <RT·code>mydestination</RT·code>: ReasoningTechnology.com (the main domain), Reasoning-Technology.com, ThomasWalkerLynch.com and Thomas-Walker-Lynch.com. All are in Thomas’s Cloudflare account.
+          </p>
+          <p>
+            uaportal.org is defunct but still listed in <RT·code>mydestination</RT·code> and <RT·code>/etc/postfix/virtual</RT·code>; both entries are to be removed.
+          </p>
+        </RT·section>
+
+        <RT·section id="mail-host">
+          <RT·name>Mail host</RT·name>
+          <p>
+            The current mail host, until the move to x6:
+          </p>
+          <RT·dictionary key="Item" definition="Value">
+            <RT·entry key="Platform">Google Cloud Compute Engine, project <RT·code>valid-ship-241608</RT·code>, zone <RT·code>us-east4-c</RT·code></RT·entry>
+            <RT·entry key="Instance"><RT·code>ReasoningTechnology</RT·code>, internal address 10.150.0.8</RT·entry>
+            <RT·entry key="Operating system">Debian</RT·entry>
+            <RT·entry key="Receiving">Postfix 3.4.23</RT·entry>
+            <RT·entry key="Mailbox access">Dovecot</RT·entry>
+            <RT·entry key="TLS certificate">Debian’s self-signed snakeoil certificate</RT·entry>
+          </RT·dictionary>
+        </RT·section>
+
+        <RT·section id="inbound-path">
+          <RT·name>Inbound path</RT·name>
+          <ol>
+            <li>A sender looks up the domain’s MX record, which names <RT·code>ReasoningTechnology.com</RT·code>, and connects to Postfix on port 25.</li>
+            <li>Postfix accepts the message only if the domain is in <RT·code>mydestination</RT·code>; anything else is refused as relaying (<RT·code>smtpd_relay_restrictions = permit_mynetworks permit_sasl_authenticated defer_unauth_destination</RT·code>).</li>
+            <li>The cleanup process rewrites the address through <RT·code>virtual_alias_maps = hash:/etc/postfix/virtual</RT·code>. Today that table holds one <RT·term>catch-all</RT·term> per domain, each pointing to <RT·code>mail_hub</RT·code>.</li>
+            <li>The local delivery agent writes the message into the account’s <RT·code>~/Maildir/</RT·code> (<RT·code>home_mailbox = Maildir/</RT·code>).</li>
+          </ol>
+        </RT·section>
+
+        <RT·section id="mailbox-access">
+          <RT·name>Mailbox access</RT·name>
+          <p>
+            Thomas’s Thunderbird collects <RT·code>mail_hub</RT·code> from Dovecot by POP3, which removes the mail from the server. The Postfix log shows password guessing against Dovecot from outside addresses (for example a try at <RT·code>admin@reasoningtechnology.com</RT·code>).
+          </p>
+        </RT·section>
+
+        <RT·section id="outbound-path">
+          <RT·name>Outbound path</RT·name>
+          <p>
+            Thomas’s Thunderbird submits directly to SMTP2GO: <RT·code>mail.smtp2go.com</RT·code>, port 465, SSL/TLS, authenticated with an SMTP User from the SMTP2GO dashboard. Travis submits to the mail host instead, which relays to SMTP2GO, so the SMTP2GO credential stays on the server (see <em>Current work</em>). SMTP2GO signs with DKIM as <RT·code>d=ReasoningTechnology.com</RT·code> and uses <RT·code>em1207332.ReasoningTechnology.com</RT·code> as the return path, so SPF is checked there rather than at the apex. Google Cloud blocks outgoing port 25 from VMs, so the VM cannot deliver mail itself; port 587 to SMTP2GO is not blocked.
+          </p>
+        </RT·section>
+
+        <RT·section id="dns">
+          <RT·name>DNS</RT·name>
+          <p>
+            All mail records are DNS only (not proxied); Cloudflare’s proxy carries HTTP and HTTPS only.
+          </p>
+          <RT·relation layout-intention="row-tuple">
+            <RT·tuple-meta>
+              <RT·e>Type</RT·e>
+              <RT·e>ReasoningTechnology.com</RT·e>
+              <RT·e>Reasoning-Technology.com</RT·e>
+            </RT·tuple-meta>
+            <RT·tuple>
+              <RT·name>apex</RT·name>
+              <RT·e>A</RT·e>
+              <RT·e>35.194.71.194 (the Google VM)</RT·e>
+              <RT·e>same</RT·e>
+            </RT·tuple>
+            <RT·tuple>
+              <RT·name>apex</RT·name>
+              <RT·e>MX</RT·e>
+              <RT·e><RT·code>ReasoningTechnology.com</RT·code></RT·e>
+              <RT·e><RT·code>Reasoning-Technology.com</RT·code></RT·e>
+            </RT·tuple>
+            <RT·tuple>
+              <RT·name>apex</RT·name>
+              <RT·e>TXT (SPF)</RT·e>
+              <RT·e><RT·code>v=spf1 ~all</RT·code></RT·e>
+              <RT·e>same</RT·e>
+            </RT·tuple>
+            <RT·tuple>
+              <RT·name>_dmarc</RT·name>
+              <RT·e>TXT</RT·e>
+              <RT·e><RT·code>v=DMARC1; p=reject; sp=reject; adkim=s; aspf=s; rua=mailto:postmaster@…</RT·code>, reports to the domain’s own postmaster</RT·e>
+              <RT·e>same</RT·e>
+            </RT·tuple>
+            <RT·tuple>
+              <RT·name>*._domainkey</RT·name>
+              <RT·e>TXT</RT·e>
+              <RT·e><RT·code>v=DKIM1; p=</RT·code> (revokes any selector)</RT·e>
+              <RT·e>same</RT·e>
+            </RT·tuple>
+            <RT·tuple>
+              <RT·name>em1207332</RT·name>
+              <RT·e>CNAME</RT·e>
+              <RT·e><RT·code>return.smtp2go.net</RT·code></RT·e>
+              <RT·e>same</RT·e>
+            </RT·tuple>
+            <RT·tuple>
+              <RT·name>s1207332._domainkey</RT·name>
+              <RT·e>CNAME</RT·e>
+              <RT·e><RT·code>dkim.smtp2go.net</RT·code></RT·e>
+              <RT·e>same</RT·e>
+            </RT·tuple>
+            <RT·tuple>
+              <RT·name>link</RT·name>
+              <RT·e>CNAME</RT·e>
+              <RT·e><RT·code>track.smtp2go.net</RT·code> (click tracking)</RT·e>
+              <RT·e>same</RT·e>
+            </RT·tuple>
+          </RT·relation>
+          <p>
+            ReasoningTechnology.com also carries <RT·code>style</RT·code> and <RT·code>x6m99p</RT·code>, A records for x6 (144.229.28.16), both proxied, and <RT·code>git</RT·code>, <RT·code>www</RT·code> and <RT·code>www.admin</RT·code>, CNAMEs to the apex. Reasoning-Technology.com carries a <RT·code>www</RT·code> CNAME to its apex.
+          </p>
+          <p>
+            DMARC passes when SPF or DKIM passes and is aligned with the From domain. With <RT·code>aspf=s</RT·code>, SPF never aligns: strict alignment needs the exact From domain, and SMTP2GO’s return path is the subdomain <RT·code>em1207332</RT·code>. DMARC therefore rests on DKIM alone, which aligns because SMTP2GO signs as <RT·code>d=ReasoningTechnology.com</RT·code>. A message whose signature a forwarder breaks is rejected; <RT·code>aspf=r</RT·code> would let SPF align as a second path. Aggregate reports go to <RT·code>postmaster@</RT·code>, which the <RT·term>catch-all</RT·term> delivers to <RT·code>mail_hub</RT·code>.
+          </p>
+          <p>
+            Each MX names its apex, so the apex A records have to stay DNS only. <RT·code>x6m99p</RT·code> is proxied, so a connection to it by name reaches Cloudflare, which passes only HTTP and HTTPS; it has to be DNS only before x6 receives mail or is reached by SSH under that name. The DNS of ThomasWalkerLynch.com and Thomas-Walker-Lynch.com has not been reviewed.
+          </p>
+        </RT·section>
+
+        <RT·section id="operating-note">
+          <RT·name>Operating note</RT·name>
+          <ul>
+            <li>Postfix reads the compiled <RT·code>virtual.db</RT·code>, not the text file: after editing <RT·code>/etc/postfix/virtual</RT·code>, run <RT·code>postmap /etc/postfix/virtual</RT·code>. After editing <RT·code>/etc/aliases</RT·code>, run <RT·code>newaliases</RT·code>.</li>
+            <li>A <RT·code>.db</RT·code> older than its source means a <RT·code>postmap</RT·code> was missed; <RT·code>ls -l /etc/postfix</RT·code> shows it.</li>
+            <li>The map files (<RT·code>virtual</RT·code>, <RT·code>sender-login</RT·code>, <RT·code>relay-credential</RT·code> and their <RT·code>.db</RT·code> files) are owned by root with mode 600. Postfix’s daemons open them before giving up root’s privileges, so nothing running with the <RT·code>postfix</RT·code> uid can read or change them. Write access is the main risk: whoever can edit <RT·code>sender-login</RT·code> can let any login send as any address.</li>
+            <li><RT·code>main.cf</RT·code>, <RT·code>master.cf</RT·code> and <RT·code>dynamicmaps.cf</RT·code> stay 644. <RT·code>sendmail</RT·code>, <RT·code>postdrop</RT·code>, <RT·code>postqueue</RT·code> and <RT·code>postconf</RT·code> read them under whatever account runs them, and they hold no secrets. A blanket <RT·code>chmod</RT·code> in <RT·code>/etc/postfix</RT·code> would also follow the <RT·code>makedefs.out</RT·code> link into <RT·code>/usr/share/postfix</RT·code>, and package upgrades reset the packaged files’ modes.</li>
+            <li>After editing <RT·code>main.cf</RT·code>: <RT·code>postfix check &amp;&amp; systemctl reload postfix</RT·code>.</li>
+            <li><RT·code>postmap -q</RT·code> looks up one exact key. Test a <RT·term>catch-all</RT·term> with <RT·code>postmap -q @Reasoning-Technology.com hash:/etc/postfix/virtual</RT·code>.</li>
+            <li>Routing is decided when a message arrives; mail delivered before a table change stays where it went.</li>
+            <li>The <RT·code>postfix check</RT·code> warning that <RT·code>/var/spool/postfix/etc/hosts</RT·code> and <RT·code>/etc/hosts</RT·code> differ concerns the chroot copy, which a restart refreshes.</li>
+            <li>The log is <RT·code>/var/log/mail.log</RT·code>; an <RT·code>orig_to=</RT·code> field shows that a virtual alias rewrote the address.</li>
+          </ul>
+        </RT·section>
+      </RT·section>
+
+      <RT·section id="travis-mailbox">
+        <RT·name>Current work: Travis’s mailbox</RT·name>
+        <p>
+          Travis has one mailbox, reached as <RT·code>Travis@ReasoningTechnology.com</RT·code> and <RT·code>Travis@Reasoning-Technology.com</RT·code>. He reads it with Thunderbird over IMAP and sends through the mail host’s Postfix, which relays to SMTP2GO. He holds one password, for his mailbox account, and never an SMTP2GO credential. IMAP leaves the mail on the server, and Thunderbird files a copy of each sent message in the IMAP Sent folder (Account Settings, Copies &amp; Folders), so both directions are kept on the server.
+        </p>
+        <p>
+          The steps run on whichever machine is the mail host. Travis’s settings name the domain, not a machine, so they stay the same when the mail host moves to x6; the move repoints DNS, and his account and Maildir go with the rest.
+        </p>
+
+        <RT·section id="server-step">
+          <RT·name>Server step</RT·name>
+          <p>
+            Receiving:
+          </p>
+          <ol>
+            <li>Create the mailbox account, with no shell: <RT·code>adduser --shell /usr/sbin/nologin travis</RT·code>. Postfix creates <RT·code>~travis/Maildir/</RT·code> on the first delivery.</li>
+            <li>Add these two lines to <RT·code>/etc/postfix/virtual</RT·code>, then run <RT·code>postmap /etc/postfix/virtual</RT·code>. Postfix tries the full address before the <RT·code>@domain</RT·code> key, so they override the <RT·term>catch-all</RT·term>. Check with <RT·code>postmap -q Travis@ReasoningTechnology.com hash:/etc/postfix/virtual</RT·code>.
+              <RT·code>
+                Travis@ReasoningTechnology.com    travis
+                Travis@Reasoning-Technology.com   travis
+              </RT·code>
+            </li>
+            <li>Check that <RT·code>doveconf protocols</RT·code> lists <RT·code>imap</RT·code>. If not, install <RT·code>dovecot-imapd</RT·code> and reload Dovecot. TCP 993 is open in the Google Cloud firewall.</li>
+          </ol>
+          <p>
+            Sending, through the mail host:
+          </p>
+          <ol start="4">
+            <li>Let Postfix check passwords through Dovecot. In <RT·code>/etc/dovecot/conf.d/10-master.conf</RT·code>, inside <RT·code>service auth</RT·code>, enable the listener Debian ships commented out, then <RT·code>systemctl reload dovecot</RT·code>:
+              <RT·code>
+                unix_listener /var/spool/postfix/private/auth {
+                  mode = 0660
+                  user = postfix
+                  group = postfix
+                }
+              </RT·code>
+            </li>
+            <li>In the SMTP2GO dashboard, create an SMTP User for the mail host. Install <RT·code>libsasl2-modules</RT·code>, which the Postfix client needs to log in to SMTP2GO. Put the credential in <RT·code>/etc/postfix/relay-credential</RT·code>, then <RT·code>chmod 600 /etc/postfix/relay-credential</RT·code> and <RT·code>postmap /etc/postfix/relay-credential</RT·code>. Both the file and the <RT·code>.db</RT·code> stay owned by root with mode 600: Postfix opens its tables before it gives up root’s privileges, so nothing running with the <RT·code>postfix</RT·code> uid can read the credential. The file’s one line:
+              <RT·code>
+                [mail.smtp2go.com]:587    SMTP-USER:PASSWORD
+              </RT·code>
+            </li>
+            <li>Name the addresses each login may send from in <RT·code>/etc/postfix/sender-login</RT·code>, then <RT·code>postmap /etc/postfix/sender-login</RT·code> and <RT·code>chmod 600 /etc/postfix/sender-login /etc/postfix/sender-login.db</RT·code> (see <em>Operating note</em>):
+              <RT·code>
+                Travis@ReasoningTechnology.com    travis
+                Travis@Reasoning-Technology.com   travis
+              </RT·code>
+            </li>
+            <li>Add to <RT·code>main.cf</RT·code>:
+              <RT·code>
+                smtpd_sasl_type = dovecot
+                smtpd_sasl_path = private/auth
+                smtpd_sender_login_maps = hash:/etc/postfix/sender-login
+                relayhost = [mail.smtp2go.com]:587
+                smtp_sasl_auth_enable = yes
+                smtp_sasl_password_maps = hash:/etc/postfix/relay-credential
+                smtp_sasl_security_options = noanonymous
+                smtp_tls_security_level = encrypt
+              </RT·code>
+              <RT·code>relayhost</RT·code> sends all outgoing mail from the host through SMTP2GO, the host’s own notices and bounces included; until now those could not leave, since port 25 is blocked.
+            </li>
+            <li>Turn on the submission service on port 465 in <RT·code>master.cf</RT·code>, where Debian ships it commented out. Only this service accepts logins, and here a login may relay only from its own addresses:
+              <RT·code>
+                smtps     inet  n       -       y       -       -       smtpd
+                  -o syslog_name=postfix/smtps
+                  -o smtpd_tls_wrappermode=yes
+                  -o smtpd_sasl_auth_enable=yes
+                  -o smtpd_sender_restrictions=reject_sender_login_mismatch
+                  -o smtpd_relay_restrictions=permit_sasl_authenticated,reject
+                  -o smtpd_recipient_restrictions=
+              </RT·code>
+            </li>
+            <li>Allow TCP 465 in to the VM in the Google Cloud firewall.</li>
+            <li>Run <RT·code>postfix check</RT·code> and <RT·code>systemctl restart postfix</RT·code>; a new service in <RT·code>master.cf</RT·code> needs a restart. A test message shows in <RT·code>/var/log/mail.log</RT·code> as <RT·code>relay=mail.smtp2go.com</RT·code> with <RT·code>status=sent</RT·code>.</li>
+          </ol>
+        </RT·section>
+
+        <RT·section id="thunderbird-setting">
+          <RT·name>Thunderbird setting</RT·name>
+          <RT·relation layout-intention="row-tuple">
+            <RT·tuple-meta>
+              <RT·e>Incoming</RT·e>
+              <RT·e>Outgoing</RT·e>
+            </RT·tuple-meta>
+            <RT·tuple>
+              <RT·name>Protocol</RT·name>
+              <RT·e>IMAP</RT·e>
+              <RT·e>SMTP</RT·e>
+            </RT·tuple>
+            <RT·tuple>
+              <RT·name>Server</RT·name>
+              <RT·e><RT·code>ReasoningTechnology.com</RT·code></RT·e>
+              <RT·e><RT·code>ReasoningTechnology.com</RT·code></RT·e>
+            </RT·tuple>
+            <RT·tuple>
+              <RT·name>Port</RT·name>
+              <RT·e>993</RT·e>
+              <RT·e>465</RT·e>
+            </RT·tuple>
+            <RT·tuple>
+              <RT·name>Connection security</RT·name>
+              <RT·e>SSL/TLS</RT·e>
+              <RT·e>SSL/TLS</RT·e>
+            </RT·tuple>
+            <RT·tuple>
+              <RT·name>Authentication</RT·name>
+              <RT·e>Normal password</RT·e>
+              <RT·e>Normal password</RT·e>
+            </RT·tuple>
+            <RT·tuple>
+              <RT·name>User name</RT·name>
+              <RT·e><RT·code>travis</RT·code></RT·e>
+              <RT·e><RT·code>travis</RT·code></RT·e>
+            </RT·tuple>
+          </RT·relation>
+          <p>
+            The account’s email address is <RT·code>Travis@ReasoningTechnology.com</RT·code>. The user name is the mailbox account, <RT·code>travis</RT·code>, in lower case (see <em>Naming</em>), with the same password for both servers.
+          </p>
+          <p>
+            Postfix and Dovecot both present the snakeoil certificate, so Thunderbird asks to accept a security exception for each server on first connection, and again after the move, since x6 will present a different certificate. A Let’s Encrypt certificate for ReasoningTechnology.com removes the prompts on both hosts.
+          </p>
+        </RT·section>
+
+        <RT·section id="test">
+          <RT·name>Test</RT·name>
+          <p>
+            Thomas makes a child account, <RT·code>Travis_test</RT·code>, on his own machine, runs Thunderbird in it with the settings above, and confirms receiving, sending and the Sent copy. Screenshots of the working account settings go to Travis.
+          </p>
+        </RT·section>
+      </RT·section>
+
+      <RT·section id="future-direction">
+        <RT·name>Future direction</RT·name>
+        <p>
+          Submission through the mail host starts with Travis. The steps after it are listed in the order they depend on each other.
+        </p>
+        <ol>
+          <li>Submission through the mail host for every account</li>
+          <li>Sender allowlist <RT·term>policy service</RT·term>, replacing tagged addresses</li>
+          <li>Thunderbird autoconfig</li>
+          <li>Man-In-Grey mail configuration project</li>
+          <li>Node webmail</li>
+        </ol>
+
+        <RT·section id="submission">
+          <RT·name>Submission through the mail host for every account</RT·name>
+          <p>
+            Thomas’s client moves from SMTP2GO to the mail host’s port 465, as Travis’s does, so every sent message passes the server and one SMTP2GO credential serves all accounts.
+          </p>
+          <ul>
+            <li>Server-side copy of every sent message, independent of the client’s settings.</li>
+            <li>A limit of about a dozen messages a day per account, kept by the <RT·term>policy service</RT·term> (below), keyed on <RT·code>sasl_username</RT·code>, so a stolen password is worth little to a spammer. Postfix alone limits by client address and time window, not by account and day.</li>
+            <li>fail2ban on the Postfix and Dovecot logs against password guessing.</li>
+          </ul>
+          <p>
+            Reputation does not change with the route. Receivers score the connecting IP, which stays SMTP2GO’s, and the DKIM domain, which is <RT·code>ReasoningTechnology.com</RT·code> either way.
+          </p>
+        </RT·section>
+
+        <RT·section id="sender-allowlist">
+          <RT·name>Sender allowlist in place of tagged addresses</RT·name>
+          <p>
+            The tagged-address scheme is being retired. People hesitate to write to an unknown tag, and sorting tagged mail took extensive Thunderbird filtering. Its replacement is a per-mailbox list of allowed senders, plus two open addresses: a request address and the public address on the website. Both are tags of no lasting meaning, so either can be changed.
+          </p>
+          <p>
+            A Node <RT·term>policy service</RT·term> decides at the RCPT step, called by Postfix after <RT·code>reject_unauth_destination</RT·code>:
+          </p>
+          <RT·code>
+            smtpd_recipient_restrictions =
+              permit_mynetworks,
+              permit_sasl_authenticated,
+              reject_unauth_destination,
+              check_policy_service inet:127.0.0.1:10040
+          </RT·code>
+          <ul>
+            <li>Mail to the request or public address: accept.</li>
+            <li>Sender on the recipient mailbox’s list: accept.</li>
+            <li>Anything else: refuse with a 5xx line that the sender’s own server returns to them.</li>
+            <li>A retired address: refuse with a line naming its replacement.</li>
+          </ul>
+          <p>
+            An example refusal: <RT·code>550 5.7.1 Not on this mailbox's sender list. To ask for access, write to request@ReasoningTechnology.com</RT·code>
+          </p>
+          <p>
+            Design rules:
+          </p>
+          <ul>
+            <li>Refuse during the SMTP conversation, never accept and bounce later. Later bounces go to forged senders (<RT·term>backscatter</RT·term>), which gets servers blocklisted and would harm the SMTP2GO account.</li>
+            <li>The <RT·term>envelope sender</RT·term> is self-declared, so an allowlisted sender must also pass SPF. Forwarded mail fails SPF and needs a manual exception.</li>
+            <li>Mailing lists send from per-message bounce addresses, so they are listed by domain.</li>
+            <li>With submission through Postfix, the service adds each outgoing recipient to the sender’s list, so replies are accepted.</li>
+            <li>The request address is open to all, so it needs spam filtering.</li>
+          </ul>
+        </RT·section>
+
+        <RT·section id="autoconfig">
+          <RT·name>Thunderbird autoconfig</RT·name>
+          <p>
+            Thunderbird fetches <RT·code>https://autoconfig.ReasoningTechnology.com/mail/config-v1.1.xml</RT·code> when an account is added. Once submission goes through Postfix, IMAP and SMTP share one credential, and a new person types only name, address and password. Node serves the file.
+          </p>
+        </RT·section>
+
+        <RT·section id="man-in-grey-mail">
+          <RT·name>Man-In-Grey mail configuration project</RT·name>
+          <p>
+            A project that can be downloaded to any server: composers generate the Postfix and Dovecot configuration, the <RT·term>policy service</RT·term>’s settings and the allowlist tables, and the gate installs them. The same inputs produce a DNS report for each domain: MX, mail-host A record, SPF, DMARC, null records for domains that take no mail, and a reminder that reverse DNS (PTR) is set at the host provider. SMTP2GO issues its CNAMEs per domain, so those are inputs (or read through SMTP2GO’s API). A later form queries live DNS and reports the differences.
+          </p>
+        </RT·section>
+
+        <RT·section id="node-webmail">
+          <RT·name>Node webmail</RT·name>
+          <p>
+            The webmail keeps all ReasoningTechnology mail on the server and needs no setup from the person using it. It is written in Node, with no Apache, nginx or PHP, and runs in user space.
+          </p>
+          <ul>
+            <li>Libraries: ImapFlow (IMAP client), mailparser (MIME), nodemailer (sending, to the Postfix submission port).</li>
+            <li>Dovecot stays the mail store, with IMAP listening on 127.0.0.1 for the webmail. Public POP3 closes.</li>
+            <li>Hostname <RT·code>webmail.ReasoningTechnology.com</RT·code>, proxied by Cloudflare. Node listens on 8443, which Cloudflare accepts as an HTTPS origin port, or binds 443 with <RT·code>AmbientCapabilities=CAP_NET_BIND_SERVICE</RT·code> in its systemd unit.</li>
+            <li>Displaying HTML mail is the main hazard, as it is attacker-written HTML. Sanitize it, render it in an iframe with <RT·code>sandbox</RT·code> and no <RT·code>allow-scripts</RT·code>, set a strict Content-Security-Policy, and hold remote images until the reader asks.</li>
+            <li>WildDuck was considered and set aside: its webmail needs the whole WildDuck server, which stores mail in MongoDB and is aimed at 1000+ accounts.</li>
+          </ul>
+        </RT·section>
+
+        <RT·section id="infrastructure">
+          <RT·name>Infrastructure</RT·name>
+          <ul>
+            <li>Let’s Encrypt certificate for the mail host, used by Postfix and Dovecot.</li>
+            <li>A dedicated MX hostname, <RT·code>mail.ReasoningTechnology.com</RT·code>, so the apex can be proxied for the website.</li>
+            <li>Move the mail host to the SolaDrive server x6, as a separate task. Postfix and Dovecot move together, since Postfix writes the Maildir files Dovecot reads. Order: install and copy configuration, create accounts, <RT·code>rsync</RT·code> Maildirs, confirm port 25 is open inbound, repoint DNS, keep the Google VM a day for senders with cached DNS, <RT·code>rsync</RT·code> again.</li>
+          </ul>
+        </RT·section>
+      </RT·section>
+
+      <RT·section id="open-question">
+        <RT·name>Open question</RT·name>
+        <ul>
+          <li>Which DNS records do ThomasWalkerLynch.com and Thomas-Walker-Lynch.com carry?</li>
+          <li>Does SMTP2GO’s Verified Senders page show Reasoning-Technology.com as verified with the CNAMEs it carries?</li>
+          <li>SPF <RT·code>~all</RT·code> or <RT·code>-all</RT·code> on both domains? With <RT·code>p=reject</RT·code>, DMARC decides either way.</li>
+          <li>DMARC <RT·code>aspf=s</RT·code> or <RT·code>aspf=r</RT·code>?</li>
+          <li>The allowlist design has two addresses open to everyone: one where a stranger asks for access, and one published on the website. Which local names do they get, for example <RT·code>Request@ReasoningTechnology.com</RT·code> and <RT·code>Contact@ReasoningTechnology.com</RT·code>?</li>
+        </ul>
+      </RT·section>
+
+    </RT·article>
+  </body>
+</html>

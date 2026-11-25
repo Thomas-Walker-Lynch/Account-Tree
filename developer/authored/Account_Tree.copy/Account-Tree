@@ -110,12 +110,13 @@ Usage: Account-Tree <command> [argument ...]
                                           is copied; refused without it
                          setuid           keep setuid and setgid bits; refused
                                           without it
-                         live             leave the child accounts running;
-                                          without it every process of each side
-                                          that is a child account, not this one
-                                          and not a login account, is ended, and
-                                          the account cannot be entered until
-                                          the copy ends
+                         live             copy without holding the accounts
+                                          still; without it every process of the
+                                          two accounts is frozen for the copy, a
+                                          login account's desktop with them, and
+                                          the processes writing an item copied,
+                                          or attached to an entry replaced, are
+                                          ended first
   file open <account>:<path>
                        open a file of <account> with the program the desktop
                        gives its kind, started under <account>, on your display

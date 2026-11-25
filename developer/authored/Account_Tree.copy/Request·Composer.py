@@ -246,7 +246,7 @@ def sound_route_show():
   return request("the request to show the route" ,"sound_route_show" ,[] ,"route")[0]
 
 FILE_OPTION__DEFAULT = {"exist": "refuse" ,"merge": "skip" ,"is__move": False
-                        ,"is__outside_link": False ,"is__setuid": False ,"quiet": "logout"}
+                        ,"is__outside_link": False ,"is__setuid": False ,"quiet": "freeze"}
 
 def file_list(account_name ,path):
   """

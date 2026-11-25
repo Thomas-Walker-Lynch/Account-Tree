@@ -283,18 +283,32 @@ class Placement:
     return [path__stage for _ ,path__stage ,_ in self.list__step]
 
 
-def place(dirpa__destination ,name__stage ,list__item ,option ,uid):
+def plan(dirpa__destination ,name__stage ,list__item ,option ,uid):
   """
-  Plan and place, under the target account. Returns a dictionary: is__placed,
-  list__problem, list__note (tag ,path ,reason), list__step (action ,stage
-  path ,destination path) and list__placed.
+  Under the target account: the plan. Returns a dictionary: is__planned,
+  list__problem, list__note (tag ,path ,reason) and list__step (action
+  ,stage path ,destination path). Changes nothing.
   """
   placement = Placement(dirpa__destination ,name__stage ,list__item ,option ,uid)
   try:
-    is__placed = placement.plan() and placement.place()
-    return {"is__placed": is__placed ,"list__problem": placement.list__problem
+    is__planned = placement.plan()
+    return {"is__planned": is__planned ,"list__problem": placement.list__problem
             ,"list__note": [list(n) for n in placement.list__note]
-            ,"list__step": [list(s) for s in placement.list__step] if is__placed else []
+            ,"list__step": [list(s) for s in placement.list__step]}
+  finally:
+    placement.close()
+
+def place(dirpa__destination ,name__stage ,list__step):
+  """
+  Under the target account: carry out the steps of a plan, undoing them all
+  when one fails. Returns a dictionary: is__placed, list__problem, and
+  list__placed, the stage paths whose contents reached the destination.
+  """
+  placement = Placement(dirpa__destination ,name__stage ,[] ,None ,None)
+  placement.list__step = [tuple(s) for s in list__step]
+  try:
+    is__placed = placement.place()
+    return {"is__placed": is__placed ,"list__problem": placement.list__problem
             ,"list__placed": placement.placed() if is__placed else []}
   finally:
     placement.close()

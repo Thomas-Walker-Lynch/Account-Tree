@@ -16,26 +16,30 @@ processes under the two accounts could not do themselves.
 
 The steps of a transfer, run by the request interpreter with root's rights:
 
-  1. quiet: unless the option quiet is live, every process of each side
-     that is a child account, neither the asking account nor a login
-     account, is ended, and the account held, /run/Account-Tree/transfer/
-     <account>, so the guard refuses to enter it or open its window until
-     the transfer ends; programs that write files the transfer reads or
-     replaces are not running then, and a program reading several files
-     starts again on a consistent set;
-  2. stage: under the target account, the destination directory is found
+  1. hold and freeze: the two accounts are held, /run/Account-Tree/transfer/
+     <account>, so the guard refuses to enter them, open a window or a file
+     of them, or start another transfer of them, until the transfer ends;
+     and, unless the option quiet is live, every process of theirs is
+     frozen, Transfer·Quiet.py;
+  2. the processes with a file of the source items open for writing are
+     ended, so nothing writes what is read;
+  3. stage: under the target account, the destination directory is found
      and a stage made in it, .Account-Tree-stage-<random>, mode 0700;
-  3. read and write: a reader under the source account and a writer under
+  4. read and write: a reader under the source account and a writer under
      the target account, joined by a Unix socket pair, Transfer·Journal.py.
      The writer plays into the stage from a mount namespace where nothing
      but the stage can be written. A batch the writer's checks refuse ends
      the transfer, and the stage is deleted;
-  4. place: under the target account, Transfer·Place.py; a conflict the
+  5. plan: under the target account, Transfer·Place.py; a conflict the
      options refuse ends the transfer before anything is placed;
-  5. for a move, under the source account, what was read and placed is
+  6. the processes attached to an entry that is to be replaced are ended,
+     so none goes on with some files old and some new;
+  7. place: under the target account, renames, undone all if one fails;
+  8. for a move, under the source account, what was read and placed is
      deleted at the source;
-  6. the stage is deleted, under the target account, with what replacing put
-     in it; the holds are released and the tree's notice written.
+  9. the stage is deleted, under the target account, with what replacing put
+     in it; the accounts are thawed, the holds released and the tree's
+     notice written.
 
 Each step under an account runs in a process forked from the interpreter,
 which gives up root's uid and gids for the account's and runs the step's
@@ -52,16 +56,15 @@ import cbor2
 
 import Kernel
 import Notice
-import StoragePlug
 import Transfer·Journal as TJ
 import Transfer·Place as TP
-from Common import SEPARATOR
+import Transfer·Quiet as TQ
 
 DIRPA__LOCK = Path("/run/Account-Tree/transfer")
 STAGE__PREFIX = ".Account-Tree-stage-"
 PR_SET_DUMPABLE = 4
 
-LIST__QUIET = ("logout" ,"live")
+LIST__QUIET = ("freeze" ,"live")
 LIST__EXIST = TP.LIST__EXIST
 LIST__MERGE = TP.LIST__MERGE
 
@@ -71,7 +74,7 @@ TransferError = TJ.TransferError
 MAP__ACTION_TAG = {"new": "placed" ,"replaced": "replaced" ,"renamed": "placed"}
 
 OPTION__DEFAULT = {"exist": "refuse" ,"merge": "skip" ,"is__move": False
-                   ,"is__outside_link": False ,"is__setuid": False ,"quiet": "logout"}
+                   ,"is__outside_link": False ,"is__setuid": False ,"quiet": "freeze"}
 
 
 # --------------------------------------------------------------------------------
@@ -225,29 +228,18 @@ def stage__check(dirpa__stage ,uid):
     raise TransferError(f"the stage {dirpa__stage} changed since it was made")
 
 
-def is__login(entry):
-  return SEPARATOR not in entry.pw_name
-
-def quiet(list__entry ,asking ,option ,log):
-  """
-  End the processes of each side that can be held, and hold it. Returns the
-  names held, to release.
-  """
+def hold(list__entry):
+  "hold each account; returns the names held, to release"
   list__held = []
-  if option["quiet"] == "live":
-    return list__held
   for entry in list__entry:
     if entry.pw_name in list__held:
       continue
-    if entry.pw_name == asking or is__login(entry):
-      log.line("kept running" ,entry.pw_name ,"the asking account and a login account are copied live")
-      continue
     holder = lock__holder(entry.pw_name)
     if holder is not None:
+      for name in list__held: lock__release(name)
       raise TransferError(f"{entry.pw_name} is held by another transfer, process {holder}")
     lock__take(entry.pw_name)
     list__held.append(entry.pw_name)
-    StoragePlug.process__end([entry.pw_uid] ,log ,False)
   return list__held
 
 
@@ -274,9 +266,15 @@ def transfer(asking ,source_name ,list__path ,target_name ,path__target ,option 
     list__top.append(name)
   dirpa__target = path__absolute(target ,path__target)
 
-  list__held = quiet([source ,target] ,asking ,option ,log)
+  list__entry = [source] if source.pw_uid == target.pw_uid else [source ,target]
+  list__held = hold(list__entry)
+  frozen = ([] ,None)
   stage = None
   try:
+    if option["quiet"] == "freeze":
+      frozen = TQ.freeze(list__entry ,log)
+      list__tree = [posixpath.join(os.path.realpath(parent) ,name) for parent ,name in list__item]
+      TQ.end(TQ.attached(list__tree ,True) ,log)
     stage = run_under(target ,stage__make ,dirpa__target ,list__top)
     dirpa__stage = posixpath.join(stage["destination"] ,stage["stage"])
     stage__check(dirpa__stage ,target.pw_uid)
@@ -301,8 +299,20 @@ def transfer(asking ,source_name ,list__path ,target_name ,path__target ,option 
       log.line("placed nothing" ,f"the {verb}" ,"the writer refused it")
       return False
 
-    placement = run_under(target ,TP.place ,stage["destination"] ,stage["stage"]
-                          ,list(zip(list__top ,stage["list__destination"])) ,option ,target.pw_uid)
+    planned = run_under(target ,TP.plan ,stage["destination"] ,stage["stage"]
+                        ,list(zip(list__top ,stage["list__destination"])) ,option ,target.pw_uid)
+    if not planned["is__planned"]:
+      for problem in planned["list__problem"]:
+        log.error("not placed" ,problem)
+      log.line("placed nothing" ,f"the {verb}" ,"the destination is as it was")
+      return False
+    if option["quiet"] == "freeze":
+      list__replaced = [posixpath.join(stage["destination"] ,d) for a ,_ ,d in planned["list__step"] if a == "replaced"]
+      if list__replaced:
+        TQ.end(TQ.attached(list__replaced ,False) ,log)
+    placement = run_under(target ,TP.place ,stage["destination"] ,stage["stage"] ,planned["list__step"])
+    placement["list__note"] = planned["list__note"]
+    placement["list__step"] = planned["list__step"]
     if not placement["is__placed"]:
       for problem in placement["list__problem"]:
         log.error("not placed" ,problem)
@@ -332,9 +342,9 @@ def transfer(asking ,source_name ,list__path ,target_name ,path__target ,option 
           log.line("left" ,posixpath.join(stage["destination"] ,path) ,reason)
       except TransferError as error:
         log.error("stage" ,f"{stage['stage']} in {stage['destination']} was not deleted: {error}")
+    TQ.unfreeze(frozen ,log)
     for name in list__held:
       lock__release(name)
-      log.line("released" ,name ,"it can be entered again")
     Notice.notice__give(Notice.login__of_name(target.pw_name) ,log ,False)
 
 

@@ -422,10 +422,11 @@ def build_window_class(Gtk ,GLib):
       box.append(line)
       self.outside = Gtk.CheckButton(label="copy links that lead outside what is copied")
       self.setuid = Gtk.CheckButton(label="keep setuid and setgid bits")
-      self.quiet = Gtk.CheckButton(label="end the programs of each child account side during the copy")
+      self.quiet = Gtk.CheckButton(label="hold both accounts still during the copy")
       self.quiet.set_active(True)
-      self.quiet.set_tooltip_text("every process of a side that is a child account, not this account or a login account,"
-                                  " is ended, and the account cannot be entered until the copy ends")
+      self.quiet.set_tooltip_text("every process of the two accounts is frozen for the copy, a login account's desktop"
+                                  " with them; a process writing an item copied, or attached to an entry replaced, is"
+                                  " ended first, so it saves and starts again on what was copied")
       box.append(self.row([self.outside ,self.setuid ,self.quiet] ,is__expand=False))
       return frame
 
@@ -442,7 +443,7 @@ def build_window_class(Gtk ,GLib):
         self.report(verb ,["select what to " + verb + " first"]); return
       option = {"exist": self.exist() ,"merge": self.merge() ,"is__move": is__move
                 ,"is__outside_link": self.outside.get_active() ,"is__setuid": self.setuid.get_active()
-                ,"quiet": "logout" if self.quiet.get_active() else "live"}
+                ,"quiet": "freeze" if self.quiet.get_active() else "live"}
       what = f"{verb} {len(list__path)} item" + ("" if len(list__path) == 1 else "s") + f" from {source.name()} to {target.name()}"
       self.report(what ,["working ..."])
       for button in self.list__button: button.set_sensitive(False)
