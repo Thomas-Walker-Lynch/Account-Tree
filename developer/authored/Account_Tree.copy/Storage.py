@@ -21,7 +21,7 @@ from pathlib import Path
 
 import Database
 import Kernel
-from Common import DIRPA__HOME ,SEPARATOR ,BRANCH_MARK ,DIRN__DEALLOCATED ,act ,valid_name ,dirp__storage__problem ,dirpa__Account_Tree ,host_name
+from Common import DIRPA__HOME ,SEPARATOR ,BRANCH_MARK ,DIRN__DEALLOCATED ,DIRN__WORKSPACE ,act ,valid_name ,dirp__storage__problem ,dirpa__Account_Tree ,host_name
 from System import open_system_database ,DATABASE_UID__FLOOR
 import SameAccount
 
@@ -341,6 +341,35 @@ def home__import(dirp__source ,dirpa__home ,database_uid ,log ,preview):
   # the home keeps its mode: a group-readable home, such as one shared by group, stays so
   return True
 
+def workspace__make(dirpa__home ,log ,preview ,owner=None):
+  """
+  Make the workspace in the home at dirpa__home, on the storage, unless it has
+  one. It takes the home's owner, group and permission bits, so a home shared
+  by group permission has a workspace shared the same way. owner, a
+  (uid ,gid ,mode), stands in for the home's when the home is still to be made,
+  as in a preview. Returns True when the workspace is there, or would be.
+
+  The workspace is made on the storage, under account-data, not through
+  /home/<name>: the mount there is idmapped, and a directory root made
+  through it would have no owner the map knows.
+  """
+  dirpa__workspace = dirpa__home / DIRN__WORKSPACE
+  if dirpa__workspace.is_symlink() or (dirpa__workspace.exists() and not dirpa__workspace.is_dir()):
+    log.error(str(dirpa__workspace) ,"exists and is not a directory; nothing is made in its place"); return False
+  if dirpa__workspace.is_dir():
+    log.line("kept" ,str(dirpa__workspace) ,"already there"); return True
+  if owner is None:
+    st = os.lstat(dirpa__home)
+    owner = (st.st_uid ,st.st_gid ,stat.S_IMODE(st.st_mode))
+  uid ,gid ,mode = owner
+  # the home's permission bits, without setuid, setgid or sticky
+  mode &= 0o777
+  if not act(log ,preview ,str(dirpa__workspace) ,os.mkdir ,dirpa__workspace ,0o700): return False
+  if not act(log ,preview ,str(dirpa__workspace) ,os.chown ,dirpa__workspace ,uid ,gid): return False
+  if not act(log ,preview ,str(dirpa__workspace) ,os.chmod ,dirpa__workspace ,mode): return False
+  log.line("made" ,str(dirpa__workspace) ,f"owned by uid {uid}, group {gid}, mode {mode:04o}, as its home")
+  return True
+
 def account__make(dirp__storage ,name ,database_uid ,parent ,make_system_account ,log ,preview ,dirp__source=None):
   """
   Make a storage account in the storage database of the storage whose root is
@@ -402,6 +431,15 @@ def account__make(dirp__storage ,name ,database_uid ,parent ,make_system_account
     if not act(log ,preview ,str(dirp__home) ,os.chown ,dirp__home ,database_uid ,database_uid): return
     if not act(log ,preview ,str(dirp__home) ,os.chmod ,dirp__home ,0o700): return
     log.line("made" ,str(dirp__home) ,f"owned by database uid {database_uid}, mode 0700")
+  # A preview made no home, nor moved one in, to read the owner from: the
+  # workspace would take the owner the home would have. A workspace that could
+  # not be made is logged and the account made all the same; workspace make
+  # adds it later.
+  owner = None
+  if preview and not dirp__home.exists():
+    mode = stat.S_IMODE(os.lstat(dirp__source).st_mode) if dirp__source is not None else 0o700
+    owner = (database_uid ,database_uid ,mode)
+  workspace__make(dirp__home ,log ,preview ,owner)
 
   if make_system_account:
     if preview:
@@ -421,13 +459,16 @@ def storage_account__undo(db ,name ,database_uid ,dirp__home ,log):
   when useradd refuses its name, so the name is free to be tried again and
   the database holds no account no system can reach. Its database uid is
   retired, as a uid is given out once. dirp__home, when given, is the home
-  made for it, empty, and is removed.
+  made for it, holding only its empty workspace, and both are removed.
   """
   with db.transaction(f"undo storage account {name}: its system account was not made") as t:
     t.execute("DELETE FROM account WHERE database_uid = ?" ,(database_uid,))
     t.execute("UPDATE database_uid SET state = 'retired' WHERE database_uid = ?" ,(database_uid,))
   log.line("undone" ,f"storage account {name}" ,f"its system account was not made; database uid {database_uid} retired")
   if dirp__home is not None:
+    dirp__workspace = dirp__home / DIRN__WORKSPACE
+    if dirp__workspace.is_dir() and not dirp__workspace.is_symlink():
+      act(log ,False ,str(dirp__workspace) ,os.rmdir ,dirp__workspace)
     if act(log ,False ,str(dirp__home) ,os.rmdir ,dirp__home):
       log.line("deleted" ,str(dirp__home) ,"its empty home")
 

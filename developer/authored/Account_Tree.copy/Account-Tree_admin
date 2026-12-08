@@ -93,6 +93,8 @@ Commands:
   detach <dirp_storage>          unmount the homes attach mounted; refused for a
                                  system account with a login session
   help | -h | --help             print this message (also printed when given no arguments)
+  version                        print the version of Account-Tree; its last number is
+                                 the last pass applied
   is-not-same-account <account specifier> <account specifier>
                                  undo is-same-account: unmount the home, delete a
                                  system account Account-Tree made, keep an adopted one,
@@ -186,6 +188,12 @@ Commands:
                                  the range of system uids Account-Tree gives out
                                  (default 2000 to 59999)
   system show                    print the system database, and verify it
+  workspace make <system account> ...
+                                 make the directory workspace in the home of each
+                                 account named, unless it has one, with the home's
+                                 owner, group and permission bits. Every account
+                                 made now gets one; enter starts the shell in it.
+                                 This adds it to accounts made before
 
 The order on a new system: system make, storage make, account make, attach. To
 undo: storage delete, then system delete.
@@ -213,7 +221,7 @@ import Sound
 from Database import DatabaseError
 
 # first words that take a second word to make the command
-OBJECT = ("system" ,"storage" ,"account" ,"same-account" ,"limit" ,"share" ,"sound")
+OBJECT = ("system" ,"storage" ,"account" ,"same-account" ,"limit" ,"share" ,"sound" ,"workspace")
 
 # commands that only read, and so may be run by anyone with read access
 READ_ONLY = ("system show" ,"storage show" ,"same-account show" ,"same-account suggest" ,"sound grant show")
@@ -288,6 +296,9 @@ def system_and_storage(list__specifier):
 def CLI(argv=None):
   if argv is None: argv = sys.argv[1:]
   if not argv or argv[0] in ("help" ,"-h" ,"--help"): return print_help()
+
+  if argv == ["version"]:
+    print(f"Account-Tree {Common.VERSION}"); return 0
 
   preview = argv[0] == "preview"
   if preview: argv = argv[1:]
@@ -395,6 +406,13 @@ def CLI(argv=None):
     elif command == "sound grant" and len(rest) == 2 and rest[0] in ("issue" ,"revoke"):
       header(f"{command} {rest[0]}" ,None ,preview)
       Sound.grant__issue(rest[1] ,rest[0] == "issue" ,log ,preview)
+    elif command == "workspace make" and rest:
+      header(command ,None ,preview)
+      with StoragePlug.Lock():
+        for name in rest:
+          # a name written absolutely, ·Thomas·personal, is the system account Thomas·personal
+          if name.startswith(Common.SEPARATOR): name = name[len(Common.SEPARATOR):]
+          ChildAccount.workspace__make(name ,log ,preview)
     elif command == "limit set" and len(rest) == 2:
       header(command ,None ,preview)
       System.limit__set(rest[0] ,integer(rest[1] ,"<maximum>") ,log ,preview)

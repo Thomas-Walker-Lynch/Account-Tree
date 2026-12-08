@@ -17,6 +17,8 @@ the account tree's records whether this account can have it done.
 
 Usage: Account-Tree <command> [argument ...]
   help | -h | --help   print this message (also printed when given no arguments)
+  version              print the version of Account-Tree; its last number is the
+                       last pass applied
   window <account>     open the resource window of <account>, this account,
                        ., or one below it. The window runs under <account>
                        and acts with its authority: for an account below this
@@ -29,10 +31,12 @@ Usage: Account-Tree <command> [argument ...]
   enter <account>      start a login shell of <account>, an account below this
                        one, in this terminal; the shell, and every program started
                        from it, runs under <account>, and can open windows on
-                       your display. The session ends when its shell does
+                       your display. The shell starts in the workspace of
+                       <account>'s home, when it has one, and in the home
+                       when it does not. The session ends when its shell does
   account make child <account>
                        make <account>, below this one or below an account below
-                       it. Up to 100 accounts can be below an account, unless
+                       it, with a workspace in its home. Up to 100 accounts can be below an account, unless
                        the administrator sets another limit with
                        Account-Tree_admin limit set
   account deallocate <account> [confirmed]
@@ -150,6 +154,7 @@ import sys ,os
 sys.path.insert(0 ,os.path.dirname(os.path.realpath(__file__)))
 
 import AccountTree
+import Common
 import ResourceKind
 
 
@@ -581,7 +586,14 @@ def command__file(rest):
   except composer.RequestError as error:
     return request_error(error)
 
+def command__version(rest):
+  if rest:
+    print("Error: version is given no arguments." ,file=sys.stderr); return 1
+  print(f"Account-Tree {Common.VERSION}")
+  return 0
+
 COMMAND = {
+  "version": command__version,
   "window": command__window,
   "list": command__list,
   "resource": command__resource,

@@ -86,6 +86,25 @@ def list__child(storage_db ,account ,list__state):
 
 
 # --------------------------------------------------------------------------------
+# workspace
+
+def workspace__make(name ,log ,preview):
+  """
+  Make the workspace in the home of the system account name, on its storage,
+  unless it has one; Storage.workspace__make says how. For an account made
+  before Account-Tree made a workspace in each new home. Returns True when it
+  is there, or would be.
+  """
+  found = account__in_use(name ,log)
+  if found is None: return False
+  _system_db ,_row ,dirpa__root ,_storage_db ,account = found
+  dirpa__home = Database.dirp__account_data(dirpa__Account_Tree(dirpa__root)) / account["name"]
+  if not dirpa__home.is_dir():
+    log.error(str(dirpa__home) ,f"the home of {name} is not there"); return False
+  return Storage.workspace__make(dirpa__home ,log ,preview)
+
+
+# --------------------------------------------------------------------------------
 # make
 
 def child__make(parent ,short_name ,log ,preview):

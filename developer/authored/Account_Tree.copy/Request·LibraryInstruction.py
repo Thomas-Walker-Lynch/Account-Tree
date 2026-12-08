@@ -56,6 +56,18 @@ class RequestError(Exception):
   """A request cannot be carried out."""
 
 
+def directory__enter(entry):
+  """
+  Where enter starts the shell of the system account entry: the workspace in
+  its home, when the home has one, a directory and not a link; otherwise the
+  home, '~' to systemd. HOME stays the home either way, so the programs the
+  shell runs find their dot files there.
+  """
+  dirpa__workspace = os.path.join(entry.pw_dir ,Common.DIRN__WORKSPACE)
+  if os.path.isdir(dirpa__workspace) and not os.path.islink(dirpa__workspace):
+    return dirpa__workspace
+  return "~"
+
 def shell__of(entry):
   "the login shell of a system account, or SHELL__DEFAULT when it names none"
   return entry.pw_shell if entry.pw_shell and os.path.isabs(entry.pw_shell) else SHELL__DEFAULT
@@ -181,7 +193,7 @@ class LibraryInstruction:
                     ,f"--property=TTYPath={fpa__slave}"
                     ,"--property=StandardInput=tty" ,"--property=StandardOutput=tty" ,"--property=StandardError=tty"
                     ,"--property=TTYReset=yes" ,"--property=TTYVHangup=yes"
-                    ,"--property=WorkingDirectory=~"
+                    ,f"--property=WorkingDirectory={directory__enter(child)}"
                     ,*list__setenv ,"--" ,*command]
         ,f"the session of {child.pw_name}")
     self._log("entered" ,f"{child.pw_name} on {fpa__slave}, as the unit {unit}.service, shell {shell}")

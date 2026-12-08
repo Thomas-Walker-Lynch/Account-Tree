@@ -17,6 +17,11 @@ import Kernel
 from Kernel import KernelError
 from SystemAccount import SystemAccountError
 
+# The version of Account-Tree: the standard it keeps, then the number of the
+# last pass applied, so version tells whether a pass is installed. Each pass
+# raises the last number to its own.
+VERSION = "v5.0.37"
+
 DIRPA__HOME = Path("/home")
 # a parent account's name and its child account's last name are joined by this
 SEPARATOR = "·"
@@ -27,6 +32,10 @@ DIRN__ACCOUNT_TREE = "Account-Tree"
 # in the Account-Tree directory of a storage, beside account-data/: the homes of
 # deallocated accounts, kept for the administrator to look through
 DIRN__DEALLOCATED = "account-deallocated"
+# In each account's home: the directory the person works in. The home itself
+# fills with what programs keep there, dot files and the like; enter starts
+# the shell in the workspace, when the home has one.
+DIRN__WORKSPACE = "workspace"
 # Where Account-Tree keeps its files on a storage, below the storage's root. This
 # is the one place the layout is written; everything else asks
 # dirpa__Account_Tree for it.
