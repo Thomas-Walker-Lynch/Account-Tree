@@ -49,8 +49,15 @@ who asked and what the account tree allows. A journal holds one request.
                        connection table
   sound_permit_issue(account_name ,permit)
   sound_permit_revoke(account_name ,permit)
-                       issue account_name a permit, or revoke it: grant, its
-                       grant switch, or a bus end, as 1.gather or 2.broadcast
+                       issue account_name a permit, or revoke it: grant.<end>,
+                       its grant switch for an end, or a bus end, as 1.gather
+                       or 2.broadcast
+  sound_own_on(account_name ,permit)
+  sound_own_off(account_name ,permit)
+                       turn one of account_name's own switches on or off:
+                       master.<end>, for its whole panel, or self.<end>, for
+                       its own programs; account_name is the asking account
+                       or below it
   sound_device_issue(device ,permit)
   sound_device_revoke(device ,permit)
                        set a device's row, @output or @input, in the asking
@@ -120,7 +127,8 @@ DEFINITION = {
     ,["sound_mark" ,["dictionary" ,["permit" ,"text"] ,["mark" ,"text"]]]
     ,["sound_row" ,["dictionary" ,["name" ,"text"] ,["kind" ,"text"] ,["list__mark" ,["list" ,"sound_mark"]]]]
     ,["sound_bus_link" ,["dictionary" ,["from" ,"integer"] ,["to" ,"integer"] ,["is__cycle" ,"boolean"]]]
-    ,["sound" ,["dictionary" ,["login" ,"text"] ,["has__grant" ,"boolean"] ,["is__carried" ,"boolean"]
+    ,["sound_master" ,["dictionary" ,["end" ,"text"] ,["is__reached" ,"boolean"] ,["is__on" ,"boolean"]]]
+    ,["sound" ,["dictionary" ,["login" ,"text"] ,["has__grant" ,"boolean"] ,["list__master" ,["list" ,"sound_master"]]
                 ,["is__configured" ,"boolean"] ,["list__bus" ,["list" ,"sound_bus"]]
                 ,["list__row" ,["list" ,"sound_row"]] ,["list__bus_link" ,["list" ,"sound_bus_link"]]
                 ,["has__table" ,"boolean"] ,["connection" ,"text"]]]
@@ -171,6 +179,8 @@ DEFINITION = {
     ,"sound_show": "format__sound_show"
     ,"sound_permit_issue": "format__sound_permit"
     ,"sound_permit_revoke": "format__sound_permit"
+    ,"sound_own_on": "format__sound_permit"
+    ,"sound_own_off": "format__sound_permit"
     ,"sound_device_issue": "format__sound_device"
     ,"sound_device_revoke": "format__sound_device"
     ,"sound_connection_set": "format__sound_connection_set"

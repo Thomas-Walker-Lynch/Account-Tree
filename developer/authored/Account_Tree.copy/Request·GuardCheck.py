@@ -42,6 +42,8 @@ the definition in Request·Language.py. They are LIST__CHECK:
                  sound_permit_revoke  are set by an account above it, and the
                                       login account's permits by itself too;
                                       its grant is the system's
+                 sound_own_on         the account is the asking account or
+                 sound_own_off        below it
                  sound_device_issue   a device's row is set by the login
                  sound_device_revoke  account, @output on broadcast ends and
                                       @input on gather ends
@@ -183,7 +185,8 @@ def check_language(list__instruction_view ,data ,constraint ,gate_invoking_accou
       list__problem.append(at + "an account is given twice")
     if account_name in list__member:
       list__problem.append(at + f"{account_name} is given as sharing with itself")
-  elif view.operation in ("sound_show" ,"sound_permit_issue" ,"sound_permit_revoke" ,"sound_connection_set" ,"sound_connection_reset"):
+  elif view.operation in ("sound_show" ,"sound_permit_issue" ,"sound_permit_revoke" ,"sound_connection_set" ,"sound_connection_reset"
+                          ,"sound_own_on" ,"sound_own_off"):
     at = f"@{view.index} {view.operation}: "
     value = literal(view)
     problem = valid_name(value[0])
@@ -192,6 +195,11 @@ def check_language(list__instruction_view ,data ,constraint ,gate_invoking_accou
     if view.operation in ("sound_permit_issue" ,"sound_permit_revoke"):
       try:
         Sound.permit__parse(value[1])
+      except ValueError as error:
+        list__problem.append(at + clean(str(error)))
+    if view.operation in ("sound_own_on" ,"sound_own_off"):
+      try:
+        Sound.own__parse(value[1])
       except ValueError as error:
         list__problem.append(at + clean(str(error)))
     if view.operation == "sound_connection_set":
@@ -385,6 +393,8 @@ def sound__problem(system_db ,asking ,operation ,value):
       return Sound.connection_set__problem(storage_db ,account__asking ,account ,value[1])
     if operation == "sound_connection_reset":
       return Sound.connection_set__problem(storage_db ,account__asking ,account ,None)
+    if operation in ("sound_own_on" ,"sound_own_off"):
+      return Sound.own_set__problem(storage_db ,account__asking ,account ,value[1])
     return [f"{operation} is not a sound request the guard knows"]
   finally:
     storage_db.close()

@@ -143,6 +143,14 @@ checkbutton.account-tree-grant check:indeterminate ,checkbutton.account-tree-per
   border-color: alpha(currentColor ,0.5);
   color: currentColor;
 }
+/* a master switch beside the Sound panel's title: green while the grant
+   arrives, checked when the switch is on, a green dash when it is off */
+checkbutton.account-tree-own check:checked ,checkbutton.account-tree-own check:indeterminate {
+  background-image: none;
+  background-color: #26a269;
+  border-color: #26a269;
+  color: white;
+}
 checkbutton.account-tree-loop check:checked ,checkbutton.account-tree-loop check:indeterminate {
   background-image: none;
   background-color: #c01c28;
@@ -738,6 +746,7 @@ def build_window_class(Gtk ,GLib):
         self.share__box = None
       elif key == "sound":
         self.sound__box = None
+        self.sound__master_box = None
         self.connection__buffer = None
       elif key == "request":
         self.request__text = None
@@ -820,9 +829,11 @@ def build_window_class(Gtk ,GLib):
 
     def panel__child_light(self):
       """
-      A button for each child account, which enters it in a new terminal. A
-      number beside a name counts the accounts below that child, at every
-      depth; they are reached from the child's own window.
+      A button for each child account: clicked, it opens the child's window,
+      running under the child; its menu, from the right button, opens a
+      shell in the child, in a new terminal. A number beside a name counts
+      the accounts below that child, at every depth; they are reached from
+      the child's own window.
       """
       frame ,self.light__box = self.panel("Child")
       self.light__fill()
@@ -842,14 +853,32 @@ def build_window_class(Gtk ,GLib):
         count = len(list__account_below(child.name)) - 1
         short = AccountTree.short_name(child.name)
         button = Gtk.Button(label=short + (f"   {count}" if count else ""))
-        tooltip = f"enter {child.name} in a new terminal"
+        tooltip = f"open the window of {child.name}; the right button gives a shell in it"
         if count:
           tooltip += (f"; {count} account{'' if count == 1 else 's'} below it, reached from its window:"
                       " Child account, then its name")
         button.set_tooltip_text(tooltip)
-        button.connect("clicked" ,lambda b ,c=child: self.enter(c))
+        button.connect("clicked" ,lambda b ,c=child: self.open_child_account(c))
+        self.child_menu__attach(button ,child)
         flow.append(button)
       box.append(flow)
+
+    def child_menu__attach(self ,button ,child):
+      "the right button on a child's button opens its menu: shell, entering the child in a new terminal"
+      popover = Gtk.Popover()
+      popover.set_parent(button)
+      menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+      shell = Gtk.Button(label="shell" ,has_frame=False)
+      shell.set_tooltip_text(f"enter {child.name} in a new terminal")
+      def do_shell(_):
+        popover.popdown()
+        self.enter(child)
+      shell.connect("clicked" ,do_shell)
+      menu.append(shell)
+      popover.set_child(menu)
+      gesture = Gtk.GestureClick(button=3)
+      gesture.connect("pressed" ,lambda g ,n ,x ,y: popover.popup())
+      button.add_controller(gesture)
 
     def row__open(self):
       line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
@@ -1035,12 +1064,55 @@ def build_window_class(Gtk ,GLib):
       return frame
 
     def panel__sound(self):
+      """
+      The Sound panel; its title is Sound and the two master switches, one
+      for each matrix: Sound [ ] [ ].
+      """
       frame ,self.sound__box = self.panel("Sound")
+      title = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
+      title.append(self.label("<b>Sound</b>" ,markup=True ,wrap=False))
+      self.sound__master_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
+      title.append(self.sound__master_box)
+      frame.set_label_widget(title)
       self.sound__fill()
       return frame
 
-    # ----------------------------------------------------------------------------
-    # sound
+    def sound__master_fill(self):
+      """
+      The master switches of the Sound panel, beside its title, one for each
+      end: first gather, for the producers' matrix, then broadcast, for the
+      consumers', in the order of the matrices. Each box is empty when the grant for its end does not
+      arrive at the window account; a green check when it arrives and the
+      switch is on; a green dash when it arrives and the switch is off. Off,
+      the grant for that end stops at the window account: its own programs
+      and every account below it are silent on that end.
+      """
+      box = getattr(self ,"sound__master_box" ,None)
+      sound = getattr(self ,"sound" ,None)
+      if box is None or sound is None: return
+      box__clear(box)
+      name = self.window_account.name
+      for master in sound["list__master"]:
+        end ,is__on ,is__reached = master["end"] ,master["is__on"] ,master["is__reached"]
+        check = Gtk.CheckButton()
+        check.add_css_class("account-tree-own")
+        check.set_active(is__reached and is__on)
+        check.set_inconsistent(is__reached and not is__on)
+        if name == sound["login"]:
+          source = ("the system's grant arrives" if is__reached else
+                    f"the system issues no grant to {name}; the administrator issues one with"
+                    f" Account-Tree_admin sound grant issue {name}")
+        else:
+          source = f"the grant for {end} ends {'arrives' if is__reached else 'does not arrive'} from the parent"
+        check.set_tooltip_text(f"the master switch for {end} ends: {source}; {name} and every account below it are"
+                               f" {'on' if is__on else 'silent'} on {end} ends; click to turn it {'off' if is__on else 'on'}")
+        check.connect("toggled" ,lambda c ,e=end ,o=is__on: self.sound__own_toggle(f"master.{e}" ,not o))
+        box.append(check)
+
+    def sound__own_toggle(self ,switch ,is__on):
+      name = self.window_account.name
+      self.request(f"turn the {switch} switch of {name} {'on' if is__on else 'off'}" ,composer.sound_own_set ,name ,switch ,is__on)
+      GLib.idle_add(lambda: self.sound__fill() and False)
 
     def sound__fill(self ,is__edit_kept=True):
       """
@@ -1070,11 +1142,7 @@ def build_window_class(Gtk ,GLib):
         return
       self.sound = sound
       is__login = name == sound["login"]
-      if sound["has__grant"]:
-        box.append(self.label(f"grant   held: {sound['login']}, the login account of the tree, holds this system's grant of sound"))
-      else:
-        box.append(self.label(f"grant   none: {sound['login']} holds no grant of sound from this system, so no permit in the tree is in force;"
-                              f" the administrator issues one with Account-Tree_admin sound grant issue {sound['login']}"))
+      self.sound__master_fill()
       if not sound["is__configured"]:
         box.append(self.label("sound is not configured for the tree yet: the first switch or permit set, or the first bus made,"
                               " makes the default buses" ,dim=True))
@@ -1114,9 +1182,11 @@ def build_window_class(Gtk ,GLib):
       to make a bus, so a new bus is a row at the bottom and a column at the
       right. The grant column is first.
 
-      The window account's grant comes from above: from the system for the
-      login account, from its parent for another, so its own grant cell is
-      shown and not set here. Its permits are set by an account above it, or
+      Each matrix's grant column is for its own end, independent of the
+      other's. The window account's grant cell is its self switch, for its
+      own programs alone: off, blank; on, full while the window account
+      carries the grant for the end, gray while it does not. The master
+      switches, for the whole panel, are beside the panel's title. Its permits are set by an account above it, or
       by itself when it is the login account. The devices, the links and +
       are the hub's, set only in the login account's window. A permit is
       blue only while its row has the grant; held in a row without the
@@ -1130,8 +1200,9 @@ def build_window_class(Gtk ,GLib):
       grid.attach(self.label("<b>row</b>" ,markup=True ,wrap=False) ,0 ,0 ,1 ,1)
       head = self.label("<b>grant</b>" ,markup=True ,wrap=False)
       head.set_halign(Gtk.Align.CENTER)
-      head.set_tooltip_text("each row's grant switch; a row has the grant when its switch is on and the grant reaches"
-                            " the window account, the top row")
+      head.set_tooltip_text(f"each row's grant switch for {end} ends, independent of the other matrix's: a child's,"
+                            " set here by the window account; the top row's, the window account's self switch, for"
+                            " its own programs alone")
       grid.attach(head ,1 ,0 ,1 ,1)
       for column ,bus in enumerate(list__bus ,2):
         title = self.label(f"<b>bus {bus['number']}\n{end}</b>" ,markup=True ,wrap=False)
@@ -1176,17 +1247,17 @@ def build_window_class(Gtk ,GLib):
           continue
         grid.attach(label ,0 ,i ,1 ,1)
         marks = {m["permit"]: m["mark"] for m in row["list__mark"]}
-        list__cell = [(1 ,"grant")] + [(column ,f"{bus['number']}.{end}") for column ,bus in enumerate(list__bus ,2)]
+        list__cell = [(1 ,f"grant.{end}")] + [(column ,f"{bus['number']}.{end}") for column ,bus in enumerate(list__bus ,2)]
         for column ,permit in list__cell:
           mark = marks.get(permit ,"none")
           if mark == "none":
             grid.attach(Gtk.Label(label="") ,column ,i ,1 ,1)
             continue
-          is__grant = permit == "grant"
+          is__grant = permit.startswith("grant.")
           if is__own and is__grant:
-            is__able = False
-            how = ("; the system's grant, which the administrator issues" if is__login
-                   else "; its switch is set by its parent")
+            # the window account's self switch, for its own programs alone
+            is__able = True
+            how = ""
           elif is__own or row["kind"] == "device":
             is__able = is__login
             how = "" if is__able else "; set from above"
@@ -1200,8 +1271,14 @@ def build_window_class(Gtk ,GLib):
           check.set_sensitive(is__able)
           symbol = SWITCH__SYMBOL if is__grant else MARK__SYMBOL
           verb = ("turn it on" if is__grant else "issue it") if mark == "blank" else ("turn it off" if is__grant else "revoke it")
-          check.set_tooltip_text(f"{row['name']}  {permit}: {symbol[mark]}" + (f"; click to {verb}" if is__able else how))
-          check.connect("toggled" ,lambda c ,r=row ,p=permit ,m=mark: self.sound__permit_toggle(r ,{"permit": p ,"mark": m}))
+          if is__own and is__grant:
+            check.set_tooltip_text(f"the self switch of {row['name']} for {end} ends, its own programs alone:"
+                                   f" {'off' if mark == 'blank' else 'on'}{'' if mark != 'gray' else ', and the grant not carried'};"
+                                   f" click to {verb}")
+            check.connect("toggled" ,lambda c ,m=mark: self.sound__own_toggle(f"self.{end}" ,m == "blank"))
+          else:
+            check.set_tooltip_text(f"{row['name']}  {permit}: {symbol[mark]}" + (f"; click to {verb}" if is__able else how))
+            check.connect("toggled" ,lambda c ,r=row ,p=permit ,m=mark: self.sound__permit_toggle(r ,{"permit": p ,"mark": m}))
           grid.attach(check ,column ,i ,1 ,1)
 
       number = max((bus["number"] for bus in list__bus) ,default=0) + 1
@@ -1256,12 +1333,12 @@ def build_window_class(Gtk ,GLib):
     def sound__permit_toggle(self ,row ,mark):
       is__issue = mark["mark"] == "blank"
       name ,permit = row["name"] ,mark["permit"]
-      if permit == "grant":
-        what = f"turn the grant switch of {name} {'on' if is__issue else 'off'}"
+      if permit.startswith("grant"):
+        what = f"turn the {permit} switch of {name} {'on' if is__issue else 'off'}"
       else:
         what = f"{'issue' if is__issue else 'revoke'} the permit {permit} of {name}"
       if row["kind"] == "device":
-        self.request(what ,composer.sound_device_issue ,name ,permit ,is__issue)
+        self.request(what ,composer.sound_device_issue ,name ,"grant" if permit.startswith("grant.") else permit ,is__issue)
       else:
         self.request(what ,composer.sound_permit_issue ,name ,permit ,is__issue)
       GLib.idle_add(lambda: self.sound__fill() and False)

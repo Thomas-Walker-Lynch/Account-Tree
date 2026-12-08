@@ -19,6 +19,7 @@ person's account, which the gate learns from the kernel as its real uid.
   share_remove        ask to end shares
   sound_show          ask what the window shows of an account's sound
   sound_permit_issue  ask to issue a permit, or to revoke it
+  sound_own_set       ask to turn an account's master or self switch on or off
   sound_connection_set   ask to replace a connection table; with text None,
                       to put the default one back
   sound_bus_make      ask to make a bus
@@ -233,6 +234,15 @@ def sound_device_issue(device ,permit ,is__issue):
   """
   operation = "sound_device_issue" if is__issue else "sound_device_revoke"
   return request(f"the request to {'set' if is__issue else 'clear'} {permit} of {device}" ,operation ,[device ,permit])[1]
+
+def sound_own_set(account_name ,switch ,is__on):
+  """
+  Ask to turn one of account_name's own switches on, or off with is__on
+  False: master.<end> or self.<end>. Returns output. Raises RequestError.
+  """
+  operation = "sound_own_on" if is__on else "sound_own_off"
+  return request(f"the request to turn the {switch} switch of {account_name} {'on' if is__on else 'off'}" ,operation
+                 ,[account_name ,switch])[1]
 
 def sound_connection_set(account_name ,text):
   """

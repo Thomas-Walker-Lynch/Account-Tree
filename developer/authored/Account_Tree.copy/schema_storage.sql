@@ -209,6 +209,43 @@ CREATE TABLE IF NOT EXISTS sound_bus_link (
   PRIMARY KEY (login__database_uid ,from__bus__number ,to__bus__number)
 );
 
+-- An account whose own switch is off: the box in the title of its Sound panel.
+-- The grant stops at it, so its own programs and every account below it are
+-- silent. Set by the account itself or one above it; on when there is no row.
+CREATE TABLE IF NOT EXISTS sound_own_off (
+  database_uid  INTEGER PRIMARY KEY,
+  made          TEXT NOT NULL
+);
+
+-- Version 5 of a tree's sound records: the switches are for one end each.
+-- sound_grant_switch_end: an account's grant switch for an end that is on, set
+-- by its parent. sound_master_off: an account whose master switch for an end
+-- is off, the box in its Sound window's title bar; the grant for that end stops
+-- at it. sound_self_off: an account whose self switch for an end is off, its
+-- own row's grant cell; its own programs are silent on that end. The tables
+-- sound_grant_switch and sound_own_off, of versions 2 and 4, are read only to
+-- bring a tree to version 5.
+CREATE TABLE IF NOT EXISTS sound_grant_switch_end (
+  database_uid  INTEGER NOT NULL,
+  bus_end       TEXT NOT NULL CHECK (bus_end IN ('gather' ,'broadcast')),
+  made          TEXT NOT NULL,
+  PRIMARY KEY (database_uid ,bus_end)
+);
+
+CREATE TABLE IF NOT EXISTS sound_master_off (
+  database_uid  INTEGER NOT NULL,
+  bus_end       TEXT NOT NULL CHECK (bus_end IN ('gather' ,'broadcast')),
+  made          TEXT NOT NULL,
+  PRIMARY KEY (database_uid ,bus_end)
+);
+
+CREATE TABLE IF NOT EXISTS sound_self_off (
+  database_uid  INTEGER NOT NULL,
+  bus_end       TEXT NOT NULL CHECK (bus_end IN ('gather' ,'broadcast')),
+  made          TEXT NOT NULL,
+  PRIMARY KEY (database_uid ,bus_end)
+);
+
 -- The form a tree's sound records are in. Version 2 has grant switches and
 -- device rows; a tree configured before has no row here, and is brought to
 -- version 2 the first time it is read for a change or a route.

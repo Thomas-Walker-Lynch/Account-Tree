@@ -364,6 +364,16 @@ class LibraryInstruction:
     if not Sound.permit__issue(self._asking.pw_name ,account_name ,permit ,False ,log ,False):
       raise log.failure(f"revoking the permit {permit} of {account_name}")
 
+  def sound_own_on(self ,account_name ,permit):
+    log = LogInterpreter(self._log)
+    if not Sound.own__set(self._asking.pw_name ,account_name ,permit ,True ,log ,False):
+      raise log.failure(f"turning the {permit} switch of {account_name} on")
+
+  def sound_own_off(self ,account_name ,permit):
+    log = LogInterpreter(self._log)
+    if not Sound.own__set(self._asking.pw_name ,account_name ,permit ,False ,log ,False):
+      raise log.failure(f"turning the {permit} switch of {account_name} off")
+
   def sound_device_issue(self ,device ,permit):
     log = LogInterpreter(self._log)
     if not Sound.device__issue(self._asking.pw_name ,device ,permit ,True ,log ,False):

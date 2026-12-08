@@ -102,19 +102,30 @@
       </ol>
 
       <p>
-        The two stand side by side. Each has a column for every bus and a row for every bus, so a tree with more buses has wider and longer matrices; the buses are the last rows, so a bus made with <RT·code>+</RT·code> is a row added at the bottom and a column at the right, and the rows above it stay where they were. A cell has one meaning, the direction of its matrix, so no cell stands for a connection the row cannot make. Before the bus columns is the grant column, green; the permits are blue. An account has one switch, shown in both matrices.
+        The two stand side by side. Each has a column for every bus and a row for every bus, so a tree with more buses has wider and longer matrices; the buses are the last rows, so a bus made with <RT·code>+</RT·code> is a row added at the bottom and a column at the right, and the rows above it stay where they were. A cell has one meaning, the direction of its matrix, so no cell stands for a connection the row cannot make. Before the bus columns is the grant column, green; the permits are blue. The two grant columns are independent: an account's switch for gather ends, in the producers' matrix, and its switch for broadcast ends, in the consumers'. A parent can let a child record and not play, or play and not record.
       </p>
 
       <p>
-        Every account's window has this same form; only the window account, the top row, differs. Its grant comes from above and is not set in its own window: a child account's is its switch, set in its parent's window, and the grant reaching the parent; the login account's is the system's grant, as though root were its parent. A child account with the grant can pass it on to its own children whether or not it holds any permit. The devices, the bus rows and <RT·code>+</RT·code> are the hub's: shown in every window, and set only in the login account's.
+        Every account's window has this same form; only the window account, the top row, differs. The grant for each end arrives at it from above: at the login account from the system, as though root were its parent; at a child when its switch for that end, set in its parent's window, is on and its parent carries the grant for that end. A child account with the grant can pass it on to its own children whether or not it holds any permit. The devices, the bus rows and <RT·code>+</RT·code> are the hub's: shown in every window, and set only in the login account's.
+      </p>
+
+      <h2>Master switch and self switch</h2>
+
+      <p>
+        Each account has two switches of its own for each end, on until turned off, by the account itself, in its window or with <RT·code>Account-Tree sound on|off</RT·code>, or by an account above it with the command:
+      </p>
+
+      <ol>
+        <li><em>Master switch</em>, for the account's whole panel: the two boxes beside the title of its Sound panel, <RT·code>Sound [ ] [ ]</RT·code>: the first for gather ends, the producers' matrix, the second for broadcast ends, the consumers', in the order of the matrices. A box is empty when the grant for its end does not arrive at the account; a green check when it arrives and the switch is on; a green dash when it arrives and the switch is off. Off, the grant for that end stops at the account, as at a parent's switch that is off: its own programs and every account below it are silent on that end. The account <em>carries</em> the grant for an end when it arrives and its master switch for that end is on.</li>
+        <li><em>Self switch</em>, for the account's own programs alone: the grant cells of its own row, the top row, in its own window. Blank when it is off; checked, green, when it is on and the account carries the grant for the end; a dash when it is on and the grant is not carried. Off, the account's own programs are silent on that end, and its children are not touched, as a child's grant cell in its parent's window touches that child's row.</li>
+      </ol>
+
+      <p>
+        A row is <em>active</em> on an end, its own programs have the grant for that end, when the account carries the grant for that end and its self switch for that end is on. A device's row is active when the login account carries the grant for the device's end and the device's switch, set by the login account, is on. So the grant passes down a branch only through switches that are on: a parent turns the sound of each of its children on and off, an end at a time, and whatever a child has set for the accounts below it stays recorded while it is off, and comes back when it is turned on again.
       </p>
 
       <p>
-        A row is <em>active</em>, it has the grant, when the grant reaches it: for the login account, the system's grant; for a device, that grant and the device's switch, set by the login account; for a child account, its switch on and the grant reaching its parent. So the grant passes down a branch only through switches that are on: a parent turns the sound of each of its children on and off with one switch, and whatever a child has set for the accounts below it stays recorded while it is off, and comes back when it is turned on again.
-      </p>
-
-      <p>
-        The login account's permits are set by the login account itself. They say whether its own programs reach the buses; it holds none at first, as the login account is for administering its children.
+        The login account's permits are set by the login account itself. They say whether its own programs reach the buses, as a child's permits do for the child's: a program of the login account plays and records only through the buses its permits in force and its table give it. A new tree's login account holds the permits for bus 1's gather end and bus 2's broadcast end, so its programs play and hear the microphone as they did before the tree had sound.
       </p>
 
       <h1>Permit</h1>
@@ -124,7 +135,7 @@
       </p>
 
       <p>
-        A permit is in force when the account holds it and its row is active. Which switches are on and which permits are held is recorded; whether a row is active is worked out from the records each time, so nothing is written when the grant is issued or a switch above is turned off.
+        A permit is in force when the account holds it and its row is active on the permit's end. Which switches are on and which permits are held is recorded; whether a row is active is worked out from the records each time, so nothing is written when the grant is issued or a switch above is turned off.
       </p>
 
       <h2>Three-state mark</h2>
@@ -161,7 +172,7 @@
       </RT·code>
 
       <p>
-        The login account holds no permit.
+        The login account holds the permits <RT·code>1.gather</RT·code> and <RT·code>2.broadcast</RT·code>, and its table the default lines.
       </p>
 
       <p>
@@ -187,16 +198,7 @@
       </p>
 
       <p>
-        A table names programs only; a device is a row of its own. The login account's default table is a comment, as its own programs play nothing until it chooses:
-      </p>
-
-      <RT·code>
-        # the login account's own programs; for testing, as:
-        # gather     1    .*
-      </RT·code>
-
-      <p>
-        Every other account's default:
+        A table names programs only; a device is a row of its own. Every account's default, the login account's too:
       </p>
 
       <RT·code>
@@ -239,12 +241,14 @@
       <h2>Earlier versions of the records</h2>
 
       <p>
-        A tree's records are brought to the current version, 3, the first time the tree is read, once, a version at a time.
+        A tree's records are brought to the current version, 5, the first time the tree is read, once, a version at a time.
       </p>
 
       <ol>
         <li>Version 1, before grant switches and device rows: devices connected by device lines in tables, for accounts holding device permits, and the login account holding every permit. To version 2: each device line in force becomes the device on that bus end, its switch on, and the line a comment saying so; each child account holding a permit has its switch turned on, so what played plays on.</li>
         <li>Version 2, with bus names: to version 3, a comment line of a default table that named a bus, as <RT·code>"system sound"</RT·code>, names it by number. A switch record of the login account, which version 2 kept, is no longer read: its grant is the system's.</li>
+        <li>Version 3, the login account's own programs not routed: to version 4, the login account's table, when it is still the commented default of earlier versions, is given the default lines. Its permits are left as they were, so a login account that held none is silent until it is issued them.</li>
+        <li>Version 4, one switch for both ends, and an own switch for the whole panel: to version 5, each grant switch that was on is on for both ends, and an own switch that was off is the master switch, off for both ends.</li>
       </ol>
 
       <h1>How sound moves</h1>
@@ -253,6 +257,10 @@
 
       <p>
         Each bus is a null node in the hub's PipeWire, <RT·code>support.null-audio-sink</RT·code>, which adds together whatever is linked into its input and gives the sum on its monitor. Its media class is <RT·code>Audio/Bus</RT·code>, a class of Account-Tree's own: the PulseAudio server of PipeWire, through which GNOME's sound settings see devices, lists only sinks and sources, so no bus is offered as an output or an input, and none can be chosen as the hub's own output and broadcast into itself. WirePlumber does not link a node of a class it does not know either, so the router makes every link to and from a bus itself, with <RT·code>pw-link</RT·code>, and removes a link between the nodes it links, the buses and the sides of the tunnels and loopbacks it joins to them, that it did not plan. It leaves every other link alone: the device side of a loopback and the bit bucket are WirePlumber's to link, and the person can choose the bit bucket as the hub's output. Should something keep making a link the router removes, the router removes it three times, then leaves it and says so in its log, so that the router and WirePlumber cannot work against each other without end. The hub's wiring therefore does not depend on WirePlumber's version or configuration.
+      </p>
+
+      <p>
+        The login account's own programs are streams of the hub itself, so the router links a playing stream's ports into the bus's input, and a recording stream's ports from the bus's monitor, with no FIFO between; see Bit bucket.
       </p>
 
       <p>
@@ -292,7 +300,7 @@
       </ul>
 
       <p>
-        The router watches its account's PipeWire with <RT·code>pw-dump --monitor</RT·code>. As nodes and ports come and go it makes the links that are missing; and to each new stream of a program it gives a target with <RT·code>pw-metadata</RT·code>, as a patch tool does when a person moves a stream by hand: the bus end the first matching line names, matched against the program's <RT·code>application.process.binary</RT·code>, or the bit bucket. A stream is given its target once, when it appears, so a person who moves it afterwards is not overruled, until the router reloads and gives every stream its target again. The streams and nodes Account-Tree makes carry the property <RT·code>account_tree.stream</RT·code>, and the router leaves them alone.
+        The router watches its account's PipeWire with <RT·code>pw-dump --monitor</RT·code>. As nodes and ports come and go it makes the links that are missing; and to each new stream of a program it gives a target with <RT·code>pw-metadata</RT·code>, in the default metadata, the target's node name typed <RT·code>Spa:String</RT·code>, the form WirePlumber's own documents give, as a patch tool does when a person moves a stream by hand: the bus end the first matching line names, matched against the program's <RT·code>application.process.binary</RT·code>, or the bit bucket. WirePlumber is not relied on to follow the target: the router links the stream to it itself, port to port by id, channel by channel, and removes a link between the stream and any other node, as the link to the chosen output WirePlumber gives a new stream before it reads the target. So a stream reaches only what its account's lines in force give it, whether or not WirePlumber follows targets. Should something keep making a link the router removes, the router stops removing it after three times, and says so in its journal, rather than the two working against each other without end; a reload starts the count again. The router reads <RT·code>pw-dump</RT·code>'s output as it comes, so a new stream or link is acted on at once. The streams and nodes Account-Tree makes carry the property <RT·code>account_tree.stream</RT·code>, and the router leaves them alone.
       </p>
 
       <p>
@@ -314,7 +322,7 @@
       </p>
 
       <p>
-        The hub has a bit bucket too, at the lowest priority, so that its default output and input stay the devices the person chose, since that choice is what <RT·code>@output</RT·code> and <RT·code>@input</RT·code> mean. Its router sends every stream of the login account's own programs to the bit bucket, and such a stream reaches the chosen device for the moment before the router moves it.
+        The hub has a bit bucket too, at the lowest priority, so that its default output and input stay the devices the person chose, since that choice is what <RT·code>@output</RT·code> and <RT·code>@input</RT·code> mean. Its router gives every stream of the login account's own programs the bit bucket as its target, so WirePlumber does not take it to the chosen device, and then links the stream, port to port within the hub, to the bus end the first matching line of the login account's table names, while the login account holds that permit in force; a stream no such line names is left on the bit bucket. A stream reaches the chosen device for the moment before the router moves it. Ports are linked by id, as the node names of two streams of one program can be the same.
       </p>
 
       <h2>Session</h2>
@@ -340,10 +348,12 @@
       <ul>
         <li><RT·code>sound_bus</RT·code>: the login account's database uid, the bus's number, and when it was made. Its <RT·code>name</RT·code> column is from when buses had names: the record's replay runs the statements that wrote it, so the column stays, and a bus made now holds its number there.</li>
         <li><RT·code>sound_permit_bus_end</RT·code>: one row for each bus end permit an account holds: the account's database uid, the bus number, the end, and when it was issued, in the column <RT·code>made</RT·code>.</li>
-        <li><RT·code>sound_grant_switch</RT·code>: one row for each account whose grant switch is on: its database uid, and when it was turned on.</li>
         <li><RT·code>sound_device_switch</RT·code> and <RT·code>sound_device_bus_end</RT·code>: for each device of a tree whose switch is on, and each bus end it is on: the login account's database uid, the device, the bus and end, and when.</li>
         <li><RT·code>sound_bus_link</RT·code>: for each link from a bus's broadcast end to another bus's gather end: the login account's database uid, the two bus numbers, and when it was made.</li>
-        <li><RT·code>sound_tree_version</RT·code>: the version a tree's records are in, 3; a tree with no row is in version 1.</li>
+        <li><RT·code>sound_tree_version</RT·code>: the version a tree's records are in, 5; a tree with no row is in version 1.</li>
+        <li><RT·code>sound_grant_switch_end</RT·code>: one row for each account and end whose grant switch is on: its database uid, the end, and when it was turned on.</li>
+        <li><RT·code>sound_master_off</RT·code> and <RT·code>sound_self_off</RT·code>: one row for each account and end whose master switch, or self switch, is off: its database uid, the end, and when it was turned off.</li>
+        <li><RT·code>sound_grant_switch</RT·code> and <RT·code>sound_own_off</RT·code>: the one switch of versions 2 to 4, and the own switch of version 4, read only to bring a tree to version 5.</li>
         <li><RT·code>sound_connection</RT·code>: the lines of each account's connection table: the account's database uid, the line number, the end, the bus number, the kind of endpoint, <RT·code>program</RT·code> or <RT·code>comment</RT·code>, and the pattern or the comment's text. <RT·code>device</RT·code> is a kind version 1 wrote.</li>
         <li><RT·code>sound_permit_device</RT·code>: the device permits of version 1, read only to bring a tree to version 2.</li>
       </ul>
@@ -356,7 +366,8 @@
 
       <ul>
         <li><RT·code>sound_show</RT·code>(account_name, &gt;sound): the tree's buses with the accounts and devices on each end; whether the grant reaches the account; the marks of the rows of the account, of the devices and of its child accounts; the links between buses; the account's connection table. The window reads this.</li>
-        <li><RT·code>sound_permit_issue</RT·code>(account_name, permit) and <RT·code>sound_permit_revoke</RT·code>(account_name, permit), where the permit is <RT·code>grant</RT·code>, the account's grant switch, or a bus end, as <RT·code>1.gather</RT·code>: turn it on or issue it, or the reverse. Accepted when the account named is below the asking account, or, for a bus end, is the asking account and that is the login account; the login account's grant is refused, being the system's.</li>
+        <li><RT·code>sound_permit_issue</RT·code>(account_name, permit) and <RT·code>sound_permit_revoke</RT·code>(account_name, permit), where the permit is <RT·code>grant.gather</RT·code> or <RT·code>grant.broadcast</RT·code>, the account's grant switch for that end, or a bus end, as <RT·code>1.gather</RT·code>: turn it on or issue it, or the reverse. Accepted when the account named is below the asking account, or, for a bus end, is the asking account and that is the login account; the login account's grant is refused, being the system's.</li>
+        <li><RT·code>sound_own_on</RT·code>(account_name, switch) and <RT·code>sound_own_off</RT·code>(account_name, switch), the switch <RT·code>master.&lt;end&gt;</RT·code> or <RT·code>self.&lt;end&gt;</RT·code>: turn one of an account's own switches on or off. Accepted for the asking account and an account below it.</li>
         <li><RT·code>sound_device_issue</RT·code>(device, permit) and <RT·code>sound_device_revoke</RT·code>(device, permit): a device's switch, with <RT·code>grant</RT·code>, or a bus end it is put on or taken off. Accepted for the login account alone, <RT·code>@output</RT·code> on broadcast ends and <RT·code>@input</RT·code> on gather ends.</li>
         <li><RT·code>sound_connection_set</RT·code>(account_name, text) and <RT·code>sound_connection_reset</RT·code>(account_name): replace an account's table, or put the default lines back. Accepted for the account itself or an account above it, while the account has a table. A device line is refused.</li>
         <li><RT·code>sound_bus_make</RT·code>(bus) and <RT·code>sound_bus_remove</RT·code>(bus): make a bus, or remove it, with its permits, the devices on it and its links. Accepted for the login account alone.</li>
@@ -370,7 +381,8 @@
 
       <RT·code>
         Account-Tree sound show &lt;account&gt;
-        Account-Tree sound permit issue|revoke &lt;account&gt; grant
+        Account-Tree sound on|off &lt;account&gt; [master|self] [gather|broadcast]
+        Account-Tree sound permit issue|revoke &lt;account&gt; grant [gather|broadcast]
         Account-Tree sound permit issue|revoke &lt;account&gt; &lt;bus&gt; gather|broadcast
         Account-Tree sound device issue|revoke @output|@input grant
         Account-Tree sound device issue|revoke @output &lt;bus&gt; broadcast
@@ -389,16 +401,16 @@
       <h1>Window</h1>
 
       <p>
-        The window's Sound panel has two parts:
+        The Sound panel's title is <RT·code>Sound</RT·code> and the two master switches, gather then broadcast. The panel has two parts:
       </p>
 
       <ul>
-        <li><em>Sound producers connected to bus gather end</em> and <em>Sound consumers connected to bus broadcast end</em>, side by side: the two matrices described under Grant switch, each with the grant column, green, and a column for each bus, blue, holding the three-state marks as check boxes: empty, blank; a dash, gray; checked, full; red, a link in a loop. Clicking a blank mark turns it on, clicking another turns it off. A mark the window account cannot change is greyed out: the window account's own grant, in every window; in the login account's window, every other mark can change, its own permits, the devices', the buses' and <RT·code>+</RT·code> included; in another account's window its own row, the devices, the buses and <RT·code>+</RT·code> are set from above, and its child accounts' rows change.</li>
+        <li><em>Sound producers connected to bus gather end</em> and <em>Sound consumers connected to bus broadcast end</em>, side by side: the two matrices described under Grant switch, each with the grant column, green, and a column for each bus, blue, holding the three-state marks as check boxes: empty, blank; a dash, gray; checked, full; red, a link in a loop. Clicking a blank mark turns it on, clicking another turns it off. The master boxes beside the panel's title turn the window account's master switches off and on, and its own row's grant cells its self switches. A mark the window account cannot change is greyed out: in the login account's window, every mark can change, its own permits, the devices', the buses' and <RT·code>+</RT·code> included; in another account's window its own permits, the devices, the buses and <RT·code>+</RT·code> are set from above, its own row's grant cells, its self switches, change, and its child accounts' rows change.</li>
         <li><em>Connection</em>: the window account's connection table, as text, with Save and Reset to default. A table that is refused stays as typed, and the Request log says which line is wrong. An account with no table yet is told it is made when its switch is first turned on or its first permit issued.</li>
       </ul>
 
       <p>
-        Above the two parts the panel says whether the login account holds the grant, and, when it holds none, the command that issues one. Each change is a request, and the panel is read again after it, with <RT·code>sound_show</RT·code>; a Read again button reads it on demand. Opening a child account's window from this one gives the same panel one generation lower, running under the child account and acting with its authority.
+        Whether the grant arrives is shown by the master boxes; in the login account's window, a box's tooltip gives, when the system issues no grant, the command that issues one. Each change is a request, and the panel is read again after it, with <RT·code>sound_show</RT·code>; a Read again button reads it on demand. Opening a child account's window from this one gives the same panel one generation lower, running under the child account and acting with its authority.
       </p>
 
       <h1>Life cycle</h1>
@@ -419,9 +431,10 @@
         <li><em>Built</em>: the router, <RT·code>Account-Tree_router</RT·code> and <RT·code>Sound·Router.py</RT·code>, and its user unit. Tested on a machine running PipeWire 1.0.5 and WirePlumber 0.4 under two accounts, each with its own session bus and no systemd, with null nodes standing in for the speaker and the microphone: a child's program played through system sound to the stand-in speaker, two children played there at once, the stand-in microphone was heard by a child's program through system microphone, a program no line matched went to the bit bucket, and revoking a permit, revoking the grant and issuing it again took effect at the routers' reload. Run on IdealX: the hub's router, and a child account playing through system sound to the speakers.</li>
         <li><em>Built</em>: the window's Sound panel. Tried on the test machine under X: issuing and revoking permits from the login account's window and from a child account's, the gray mark with the grant revoked, making a bus, and a refused connection table.</li>
         <li><em>Built</em>: grant switches and device rows, version 2 of a tree's records, and bringing a tree from version 1. Tried on the test machine: the matrix in the login account's window, green and blue; a branch cut off at a switch, its marks turning gray and its FIFOs deleted, and back again; an account refused its own switch; a device refused a child account, and refused a monitor's end; a tree put back to version 1 and brought to version 2; the hub's route with the devices from their rows, and a grandchild's FIFO.</li>
-        <li><em>Not built</em>: the login account's own programs reaching the buses. Its permits are recorded and shown, but its router still sends its own programs to the bit bucket; linking a program of the hub to a bus inside the hub is the next step for its row.</li>
+        <li><em>Built</em>: the own switch, the box in the Sound panel's title and the window account's grant cell; the login account's own programs reaching the buses, linked within the hub; version 4 of the records. Tried on the test machine: a tree of version 3 brought to version 4, the login account's table given the default lines and the record still verifying; a program of the login account linked to bus 1, unlinked when its permit was revoked and linked again when issued; the login account's sound turned off, its buses gone from the hub and the program left on the bit bucket, and on again; a child account refused turning off the login account's sound; the title's box and the grant cell turning the switch off and on in the window.</li>
         <li><em>Built</em>: the two matrices, links between buses, and the loop shown red and not made in the hub. Tried on the test machine: links made and unlinked from the command and seen in the window, a loop of two buses and a bus linked to itself shown red, and the hub's plan holding a link once the loop was opened.</li>
         <li><em>Built</em>: buses named by number alone, made with <RT·code>+</RT·code> at the bottom of the matrices, which stand side by side; the same form in every account's window; the login account's grant the system's; a gray mark drawn as a plain dash; version 3 of the records. Tried on the test machine: a tree of version 2 brought to version 3, its default comments renumbered and the record still verifying; <RT·code>+</RT·code> making bus 10; the login account's window with the grant revoked, its held permits plain dashes; a child account's window, the same form with the hub's rows greyed out; a quoted bus name in a table refused; and the hub's plan naming its buses by number.</li>
+        <li><em>Built</em>: a grant switch for each end, independent in the two matrices; the master switches beside the Sound panel's title and the self switches in the window account's own row; the router linking each stream to its target itself and removing its other links; the router reading <RT·code>pw-dump</RT·code> as its output comes; version 5 of the records. Tried on the test machine: a tree of version 4 brought to version 5, its switch on for both ends and its own switch off become the master switches off, the record still verifying; the login account's self switch for gather ends off, its program left on the bit bucket and a child's program still reaching bus 1, and on again, linked to bus 1; its master switch for gather ends off, its program and the child's both silent; a stream of the login account linked by hand to the speaker, and a child's stream moved by hand from its bus to the bit bucket, each put back by the router within two seconds; the master boxes and a self cell in the window; and the right button's shell on a child's button in the main window, opening a terminal.</li>
         <li><em>Not built</em>: a row for each of the hub's devices, beyond the chosen output and input, by role on the storage and matched to each system's devices; see Later feature.</li>
       </ul>
 

@@ -22,6 +22,11 @@ the sound already flowing.
     end, from the hub's chosen input into the bus. The device side of each
     loopback is left to WirePlumber, so it follows the person's choice
     the bit bucket, a null sink and a null source
+    the login account's program lines: each new stream of its own programs
+    is given the bit bucket as its target, so WirePlumber does not take it
+    to the chosen output, and the router links it within the hub to the bus
+    end its first matching line names; a stream no line names is left on
+    the bit bucket
 
   in another account's PipeWire
     for each FIFO, a pipe-tunnel: a sink named for the bus on a gather end,
@@ -35,15 +40,19 @@ nodes are made by one pw-cli the router keeps running, so they go when the
 router does. The router watches the account's PipeWire with pw-dump --monitor:
 it makes the links the plan holds in the hub with pw-link, and removes a
 link between nodes the plan links that it does not hold, and gives each new stream of a program a target with pw-metadata,
-the bus end its first matching line names, or the bit bucket. Streams
-Account-Tree makes carry the property account_tree.stream, and are left
-alone.
+the bus end its first matching line names, or the bit bucket. It does not
+rely on WirePlumber following the target: it links the stream to its
+target itself, port to port by id, and removes a link of the stream to any
+other node, as to the chosen output WirePlumber gave it first. Should
+something keep making such a link, the router stops removing it after a
+few times, and says so. Streams Account-Tree makes carry the property
+account_tree.stream, and are left alone.
 
   plan__of(route ,name)   the plan for a route, as sound_route_show answers
   Router                  carries out plans, from run() until stopped
 """
 
-import json ,os ,re ,select ,signal ,subprocess ,sys ,threading ,time
+import codecs ,json ,os ,re ,select ,signal ,subprocess ,sys ,threading ,time
 import queue as queue_
 from pathlib import Path
 
@@ -189,6 +198,14 @@ def plan__of(route ,name):
         # @output gathered or @input broadcast: no direction of sound fits
         continue
       plan.tunnel[f"{device['device'].lstrip('@')}.{number}"] = conf__module("libpipewire-module-loopback" ,args)
+    # the hub's own programs: each line names a bus node of the hub itself
+    for line in route["list__line"]:
+      if line["bus__number"] not in map__bus: continue
+      try:
+        pattern = re.compile(line["pattern"])
+      except re.error:
+        continue
+      plan.rule.append((line["end"] ,node__bus(line["bus__number"]) ,pattern))
     return plan
   for fifo in route["list__fifo"]:
     number ,end = fifo["bus__number"] ,fifo["end"]
@@ -263,6 +280,24 @@ class Graph:
 def is__marked(props):
   return str(props.get(PROP__MARK ,"")).lower() in ("true" ,"1")
 
+def channel__bus(channel ,is__playing):
+  """
+  The bus channels a stream's port of the channel is linked with: a playing
+  stream's FL to the bus's FL, MONO to both, a rear or side left to FL; a
+  capturing stream's FL from the bus's FL, MONO from FL alone, so a mono
+  recording is not the sum of both at twice the level.
+  """
+  channel = (channel or "").upper()
+  if channel in LIST__CHANNEL:
+    return [channel]
+  if not is__playing:
+    return ["FR"] if channel.endswith("R") and channel != "MONO" else ["FL"]
+  if channel.endswith("L") and channel != "MONO":
+    return ["FL"]
+  if channel.endswith("R"):
+    return ["FR"]
+  return list(LIST__CHANNEL)
+
 
 # --------------------------------------------------------------------------------
 # the router
@@ -282,6 +317,7 @@ class Router:
     self.process = {}        # key -> (Popen ,conf text)
     self.node_holder = None  # (Popen ,list of node properties)
     self.set__routed = set()
+    self.map__stream = {}      # a stream's node id -> (the node names it is linked to ,is__playing)
     self.count__unlink = {}
     self.monitor = None
     runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
@@ -355,10 +391,17 @@ class Router:
     threading.Thread(target=self.monitor__read ,args=(self.monitor,) ,daemon=True).start()
 
   def monitor__read(self ,p):
+    """
+    Read pw-dump's output as it comes. os.read gives what is there, where a
+    read of the file object would wait for a whole block, holding back a
+    small update, as one new link, until more output came.
+    """
     decoder = json.JSONDecoder()
+    utf8 = codecs.getincrementaldecoder("utf-8")(errors="replace")
     buffer = ""
-    for chunk in iter(lambda: p.stdout.read(4096) ,""):
-      buffer += chunk
+    fd = p.stdout.fileno()
+    for data in iter(lambda: os.read(fd ,65536) ,b""):
+      buffer += utf8.decode(data)
       while True:
         stripped = buffer.lstrip()
         if not stripped: buffer = ""; break
@@ -377,6 +420,7 @@ class Router:
     if self.plan.is__hub:
       self.link__reconcile()
     self.stream__route()
+    self.stream_link__reconcile()
 
   def link__reconcile(self):
     """
@@ -411,10 +455,9 @@ class Router:
   def target__of(self ,media_class ,binary):
     "the node a new stream is to be given as its target"
     end = "gather" if media_class == CLASS__PLAYING else "broadcast"
-    if binary:
-      for rule_end ,target ,pattern in self.plan.rule:
-        if rule_end == end and pattern.fullmatch(binary):
-          return target
+    for rule_end ,target ,pattern in self.plan.rule:
+      if rule_end == end and pattern.fullmatch(binary or ""):
+        return target
     return NODE__BIT_BUCKET_SINK if end == "gather" else NODE__BIT_BUCKET_SOURCE
 
   def stream__route(self):
@@ -428,11 +471,92 @@ class Router:
       if i in self.set__routed: continue
       binary = self.graph.binary__of(props)
       target = self.target__of(media_class ,binary)
-      done = subprocess.run(["pw-metadata" ,str(i) ,"target.object" ,target] ,stdin=subprocess.DEVNULL ,capture_output=True)
-      if done.returncode == 0:
-        self.set__routed.add(i)
-        self.log(f"routed {binary or props.get('application.name') or i} to {target}")
+      is__playing = media_class == CLASS__PLAYING
+      bucket = NODE__BIT_BUCKET_SINK if is__playing else NODE__BIT_BUCKET_SOURCE
+      if self.plan.is__hub:
+        # in the hub the stream's target is the bit bucket, so WirePlumber
+        # does not take it to the chosen device, and the router links it to
+        # the bus as well; a bus is not a node WirePlumber links
+        metadata = bucket
+        self.map__stream[i] = ([bucket] + ([target] if target != bucket else []) ,is__playing)
+      else:
+        metadata = target
+        self.map__stream[i] = ([target] ,is__playing)
+      # the form WirePlumber's own documents give: the default metadata, and
+      # the target's node name typed Spa:String
+      done = subprocess.run(["pw-metadata" ,"-n" ,"default" ,str(i) ,"target.object" ,metadata ,"Spa:String"]
+                            ,stdin=subprocess.DEVNULL ,capture_output=True)
+      if done.returncode != 0:
+        self.log(f"pw-metadata gave {binary or i} no target: {(done.stderr or b'').decode(errors='replace').strip()}")
+      self.set__routed.add(i)
+      self.log(f"routed {binary or props.get('application.name') or i} to {target}")
     self.set__routed &= present
+    self.map__stream = {i: v for i ,v in self.map__stream.items() if i in present}
+
+  def stream_link__reconcile(self):
+    """
+    Link each routed stream to the nodes it is to reach, port to port by id,
+    as node names of streams need not be unique: a playing stream's output
+    ports to the node's inputs, a recording stream's input ports from the
+    node's outputs, a sink's monitor or a source's capture, channel by
+    channel. Remove a link between a routed stream and any other node.
+    """
+    map__node_name = {i: o["props"].get("node.name") for i ,o in self.graph.of_type(":Node")}
+    list__port = []
+    for i ,o in self.graph.of_type(":Port"):
+      node = o["props"].get("node.id" ,o["info"].get("node-id"))
+      name = o["props"].get("port.name") or ""
+      channel = (o["props"].get("audio.channel") or name.rpartition("_")[2]).upper()
+      list__port.append((i ,node ,o["info"].get("direction") ,channel))
+    def port__of(node ,direction ,channel):
+      for i ,n ,d ,c in list__port:
+        if n == node and d == direction and c == channel:
+          return i
+      return None
+    map__node_id = {n: i for i ,n in map__node_name.items() if n}
+    desired = set()
+    map__allowed = {}
+    for stream ,(list__target ,is__playing) in self.map__stream.items():
+      map__allowed[stream] = {map__node_id.get(t) for t in list__target} - {None}
+      for target in list__target:
+        node = map__node_id.get(target)
+        if node is None: continue
+        for i ,n ,direction ,channel in list__port:
+          if n != stream: continue
+          if is__playing and direction == "output":
+            for c in channel__bus(channel ,True):
+              other = port__of(node ,"input" ,c)
+              if other is not None: desired.add((i ,other))
+          elif not is__playing and direction == "input":
+            for c in channel__bus(channel ,False):
+              other = port__of(node ,"output" ,c)
+              if other is not None: desired.add((other ,i))
+    now = set()
+    for _ ,o in self.graph.of_type(":Link"):
+      info = o["info"]
+      pair = (info.get("output-port-id") ,info.get("input-port-id"))
+      for stream ,other in ((info.get("output-node-id") ,info.get("input-node-id"))
+                            ,(info.get("input-node-id") ,info.get("output-node-id"))):
+        if stream in map__allowed:
+          now.add(pair)
+          if other not in map__allowed[stream] and pair not in desired:
+            self.stream_link__remove(pair ,map__node_name.get(stream) ,map__node_name.get(other))
+    for out ,in_ in sorted(desired - now):
+      if subprocess.run(["pw-link" ,str(out) ,str(in_)] ,stdin=subprocess.DEVNULL ,capture_output=True).returncode == 0:
+        self.log(f"linked stream port {out} -> {in_}")
+
+  def stream_link__remove(self ,pair ,stream ,other):
+    "remove a link of a routed stream to a node it is not to reach, a few times at most"
+    count = self.count__unlink.get(pair ,0)
+    if count >= UNLINK__MAX:
+      if count == UNLINK__MAX:
+        self.log(f"left the link of {stream} to {other}: something links it again each time it is removed")
+        self.count__unlink[pair] = count + 1
+      return
+    if subprocess.run(["pw-link" ,"-d" ,str(pair[0]) ,str(pair[1])] ,stdin=subprocess.DEVNULL
+                      ,capture_output=True).returncode == 0:
+      self.count__unlink[pair] = count + 1
+      self.log(f"unlinked {stream} from {other}")
 
   # ---- running
 
@@ -489,6 +613,7 @@ class Router:
     self.node__apply()
     self.tunnel__apply()
     self.set__routed = set()
+    self.map__stream = {}
     self.reconcile()
     self.log(f"reloaded: {len(self.plan.tunnel)} processes, {len(self.plan.link)} links, {len(self.plan.rule)} rules")
 

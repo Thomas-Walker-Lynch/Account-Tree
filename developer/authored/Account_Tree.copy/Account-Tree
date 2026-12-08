@@ -62,17 +62,25 @@ Usage: Account-Tree <command> [argument ...]
                        <account> and its child accounts, and its connection
                        table. A mark is full, the permit held and in force;
                        gray, held and not in force; or blank, not held
-  sound permit issue|revoke <account> grant
+  sound permit issue|revoke <account> grant [gather|broadcast]
   sound permit issue|revoke <account> <bus> gather|broadcast
-                       turn the grant switch of <account> on or off, or issue it
-                       a permit for an end of a bus, by number, or revoke one.
-                       An account's switch and permits are set by an account
-                       above it; the login account's permits by itself too, and
-                       its grant by the system, as though from root. An
-                       account's permits are in force while its row is active:
-                       the grant reaching it, from the system for the login
-                       account, else through its switch, set by its parent,
-                       and the grant reaching its parent
+                       turn a grant switch of <account> on or off, for one end
+                       or both, or issue it a permit for an end of a bus, by
+                       number, or revoke one. An account's switches and
+                       permits are set by an account above it; the login
+                       account's permits by itself too, and its grant by the
+                       system, as though from root. A permit is in force while
+                       the account's own programs have the grant for its end:
+                       the grant arriving, from the system for the login
+                       account, else through its switch for the end, set by
+                       its parent, and its parent carrying it; and the
+                       account's master and self switches for the end on
+  sound on|off <account> [master|self] [gather|broadcast]
+                       turn a switch of <account> on or off, for one end or
+                       both: master, by default, for its whole panel, its own
+                       programs and every account below it; self for its own
+                       programs alone. Set by <account> itself or an account
+                       above it; on until turned off
   sound device issue|revoke @output|@input grant
   sound device issue|revoke @output <bus> broadcast
   sound device issue|revoke @input <bus> gather
@@ -427,14 +435,16 @@ def sound__print(sound ,name):
   sound__print_grant(sound)
   if not sound["is__configured"]:
     print("  sound is not configured for the tree yet; the default buses below are made when its first switch or permit is set")
-  print(f"the grant {'reaches' if sound['is__carried'] else 'does not reach'} {name}")
+  for master in sound["list__master"]:
+    print(f"master {master['end']:<9} {name}: {'on' if master['is__on'] else 'off'}; the grant"
+          f" {'arrives' if master['is__reached'] else 'does not arrive'} from above")
   sound__print_bus(sound)
   list__permit = [m["permit"] for m in sound["list__row"][0]["list__mark"]]
   width = max(len(r["name"]) for r in sound["list__row"]) + 2
   print("row: the grant switch, then each bus end; a device's cell that cannot be set is none")
-  print("  " + " " * width + "".join(f"{p:<13}" for p in list__permit))
+  print("  " + " " * width + "".join(f"{p:<16}" for p in list__permit))
   for r in sound["list__row"]:
-    print(f"  {r['name']:<{width}}" + "".join(f"{m['mark']:<13}" for m in r["list__mark"]))
+    print(f"  {r['name']:<{width}}" + "".join(f"{m['mark']:<16}" for m in r["list__mark"]))
   sound__print_link(sound)
   sound__print_connection(sound ,name)
 
@@ -455,8 +465,8 @@ def bus__number(sound ,text):
 
 def command__sound(rest):
   import Request·Composer as composer
-  if not rest or rest[0] not in ("show" ,"permit" ,"device" ,"connection" ,"bus"):
-    print("Error: sound is given show, permit, device, connection or bus; run Account-Tree for the forms." ,file=sys.stderr)
+  if not rest or rest[0] not in ("show" ,"on" ,"off" ,"permit" ,"device" ,"connection" ,"bus"):
+    print("Error: sound is given show, on, off, permit, device, connection or bus; run Account-Tree for the forms." ,file=sys.stderr)
     return 1
   word ,rest = rest[0] ,rest[1:]
   current = AccountTree.acting_account().name
@@ -491,10 +501,14 @@ def command__sound(rest):
       verb ,rest = rest[0] ,rest[1:]
       name = account_name(rest[0])
       if name is None: return 1
+      if rest[1] == "grant":
+        if len(rest) == 3 and rest[2] not in ("gather" ,"broadcast"):
+          print(f"Error: an end is gather or broadcast, not {rest[2]!r}." ,file=sys.stderr); return 1
+        for end in ([rest[2]] if len(rest) == 3 else ["gather" ,"broadcast"]):
+          report(composer.sound_permit_issue(name ,f"grant.{end}" ,verb == "issue"))
+        return 0
       if len(rest) == 2:
-        permit = rest[1]
-        if permit != "grant":
-          print("Error: give grant, for the grant switch, or a bus end as <bus> gather|broadcast; a device is set with sound device." ,file=sys.stderr); return 1
+        print("Error: give grant, for the grant switches, or a bus end as <bus> gather|broadcast; a device is set with sound device." ,file=sys.stderr); return 1
       else:
         if rest[2] not in ("gather" ,"broadcast"):
           print(f"Error: an end is gather or broadcast, not {rest[2]!r}." ,file=sys.stderr); return 1
@@ -503,6 +517,23 @@ def command__sound(rest):
           print(f"Error: the tree has no bus {rest[1]!r}." ,file=sys.stderr); return 1
         permit = f"{number}.{rest[2]}"
       report(composer.sound_permit_issue(name ,permit ,verb == "issue"))
+      return 0
+    if word in ("on" ,"off"):
+      if not rest:
+        print(f"Error: sound {word} is given an account, then master or self, then gather or broadcast." ,file=sys.stderr)
+        return 1
+      name = account_name(rest[0])
+      if name is None: return 1
+      kind ,list__end = "master" ,["gather" ,"broadcast"]
+      for word__more in rest[1:]:
+        if word__more in ("master" ,"self"):
+          kind = word__more
+        elif word__more in ("gather" ,"broadcast"):
+          list__end = [word__more]
+        else:
+          print(f"Error: {word__more!r} is neither master, self, gather nor broadcast." ,file=sys.stderr); return 1
+      for end in list__end:
+        report(composer.sound_own_set(name ,f"{kind}.{end}" ,word == "on"))
       return 0
     if word == "connection":
       if len(rest) < 2 or rest[0] not in ("show" ,"set" ,"reset"):
