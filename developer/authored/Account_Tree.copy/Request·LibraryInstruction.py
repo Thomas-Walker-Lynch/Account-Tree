@@ -47,6 +47,7 @@ import Share
 import Sound
 import SystemAccount as sa
 import Transfer
+import Share·File as ShareFile
 
 SHELL__DEFAULT = "/bin/sh"
 FPA__ACCOUNT_TREE = os.path.join(os.path.dirname(os.path.realpath(__file__)) ,"Account-Tree")
@@ -267,6 +268,59 @@ class LibraryInstruction:
     self._log("opened" ,f"{fpa} under {child.pw_name} with xdg-open, as the unit {unit}.service;"
               f" what it writes is read with journalctl -u {unit}")
 
+  def file_share(self ,account_name ,list__file_path ,list__account_name):
+    """
+    Share account_name with each account of the list, then open the items to
+    its group under account_name, and report which accounts can read them.
+    """
+    log = LogInterpreter(self._log)
+    owner = sa.system_account(account_name)
+    if owner is None:
+      raise RequestError(f"there is no system account {account_name}")
+    # every item is checked before the share is made or any bit changed
+    self.group__check(owner ,list__file_path ,"sharing")
+    if not Share.share__with(account_name ,list__account_name ,log ,False):
+      raise log.failure(f"sharing {account_name}")
+    self.group__change(owner ,list__file_path ,"group__open" ,"shared" ,"sharing")
+    list__member = Share.list__member(account_name)
+    self._log("readable" ,f"by the members of the group {account_name}: " + (", ".join(list__member) or "none"))
+    Notice.notice__give(Notice.login__of_name(account_name) ,log ,False)
+
+  def file_unshare(self ,account_name ,list__file_path):
+    owner = sa.system_account(account_name)
+    if owner is None:
+      raise RequestError(f"there is no system account {account_name}")
+    self.group__check(owner ,list__file_path ,"unsharing")
+    self.group__change(owner ,list__file_path ,"group__close" ,"unshared" ,"unsharing")
+
+  def group__check(self ,owner ,list__file_path ,verb):
+    "RequestError, with nothing changed, when an item is outside the home, reached through a link, a link, or not there"
+    list__dirpa = [Transfer.path__absolute(owner ,path) for path in list__file_path]
+    try:
+      list__problem = Transfer.run_under(owner ,ShareFile.list__problem ,owner.pw_dir ,list__dirpa)
+    except Transfer.TransferError as error:
+      raise RequestError(f"{verb} items of {owner.pw_name}: {error}")
+    if list__problem:
+      raise RequestError(f"{verb} items of {owner.pw_name}, nothing changed: "
+                         + "; ".join(f"{dirpa}: {problem}" for dirpa ,problem in list__problem))
+
+  def group__change(self ,owner ,list__file_path ,function_name ,tag ,verb):
+    "run Share·File's function_name under owner on the items, logging each; RequestError when one was not changed"
+    list__dirpa = [Transfer.path__absolute(owner ,path) for path in list__file_path]
+    try:
+      result = Transfer.run_under(owner ,getattr(ShareFile ,function_name) ,owner.pw_dir ,list__dirpa)
+    except Transfer.TransferError as error:
+      raise RequestError(f"{verb} items of {owner.pw_name}: {error}")
+    list__refused = []
+    for dirpa ,what in result:
+      if what.startswith("not "):
+        list__refused.append(f"{dirpa}: {what}")
+        self._log("error" ,f"{dirpa}: {what}")
+      else:
+        self._log(tag ,f"{dirpa} ({what})")
+    if list__refused:
+      raise RequestError(f"{verb} items of {owner.pw_name}: " + "; ".join(list__refused))
+
   def make_child_account(self ,account_name ,made):
     log = LogInterpreter(self._log)
     parent ,short_name = account_name.rsplit("·" ,1)
@@ -310,6 +364,16 @@ class LibraryInstruction:
     if not Sound.permit__issue(self._asking.pw_name ,account_name ,permit ,False ,log ,False):
       raise log.failure(f"revoking the permit {permit} of {account_name}")
 
+  def sound_device_issue(self ,device ,permit):
+    log = LogInterpreter(self._log)
+    if not Sound.device__issue(self._asking.pw_name ,device ,permit ,True ,log ,False):
+      raise log.failure(f"setting {permit} of {device}")
+
+  def sound_device_revoke(self ,device ,permit):
+    log = LogInterpreter(self._log)
+    if not Sound.device__issue(self._asking.pw_name ,device ,permit ,False ,log ,False):
+      raise log.failure(f"clearing {permit} of {device}")
+
   def sound_connection_set(self ,account_name ,text__connection):
     log = LogInterpreter(self._log)
     if not Sound.connection__set(self._asking.pw_name ,account_name ,text__connection ,log ,False):
@@ -320,15 +384,25 @@ class LibraryInstruction:
     if not Sound.connection__reset(self._asking.pw_name ,account_name ,log ,False):
       raise log.failure(f"resetting the connection table of {account_name}")
 
-  def sound_bus_set(self ,bus__number ,bus__name):
+  def sound_bus_make(self ,bus__number):
     log = LogInterpreter(self._log)
-    if not Sound.bus__set(self._asking.pw_name ,bus__number ,bus__name ,log ,False):
-      raise log.failure(f"setting bus {bus__number}")
+    if not Sound.bus__make(self._asking.pw_name ,bus__number ,log ,False):
+      raise log.failure(f"making bus {bus__number}")
 
   def sound_bus_remove(self ,bus__number):
     log = LogInterpreter(self._log)
     if not Sound.bus__remove(self._asking.pw_name ,bus__number ,log ,False):
       raise log.failure(f"removing bus {bus__number}")
+
+  def sound_bus_link(self ,bus__number__from ,bus__number__to):
+    log = LogInterpreter(self._log)
+    if not Sound.bus__link(self._asking.pw_name ,bus__number__from ,bus__number__to ,True ,log ,False):
+      raise log.failure(f"linking bus {bus__number__from} to bus {bus__number__to}")
+
+  def sound_bus_unlink(self ,bus__number__from ,bus__number__to):
+    log = LogInterpreter(self._log)
+    if not Sound.bus__link(self._asking.pw_name ,bus__number__from ,bus__number__to ,False ,log ,False):
+      raise log.failure(f"unlinking bus {bus__number__from} from bus {bus__number__to}")
 
   def sound_route_show(self ,route):
     log = LogInterpreter(self._log)

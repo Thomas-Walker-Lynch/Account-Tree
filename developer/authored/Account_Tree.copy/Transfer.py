@@ -371,7 +371,9 @@ def listing__read(dirpa):
                           ,"mode": st.st_mode & 0o7777 ,"link": link})
   finally:
     os.close(fd)
-  list__entry.sort(key=lambda e: (e["kind"] != "directory" ,e["name"].lower()))
+  # library order: one list, directories among the rest; a capital before the
+  # small letter of the same letter, not before another letter
+  list__entry.sort(key=lambda e: (e["name"].casefold() ,[c.islower() for c in e["name"]]))
   return list__entry
 
 def listing__of(account_name ,path):

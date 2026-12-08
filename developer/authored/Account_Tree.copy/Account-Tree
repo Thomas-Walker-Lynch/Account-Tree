@@ -62,31 +62,45 @@ Usage: Account-Tree <command> [argument ...]
                        <account> and its child accounts, and its connection
                        table. A mark is full, the permit held and in force;
                        gray, held and not in force; or blank, not held
+  sound permit issue|revoke <account> grant
   sound permit issue|revoke <account> <bus> gather|broadcast
-  sound permit issue|revoke <account> @output|@input
-                       issue <account> a permit, or revoke it: for an end of a
-                       bus, named by number or name, or for a device of the hub.
-                       The tree's login account issues and revokes every permit
-                       in it; another account, those it holds, for the accounts
-                       below it
+                       turn the grant switch of <account> on or off, or issue it
+                       a permit for an end of a bus, by number, or revoke one.
+                       An account's switch and permits are set by an account
+                       above it; the login account's permits by itself too, and
+                       its grant by the system, as though from root. An
+                       account's permits are in force while its row is active:
+                       the grant reaching it, from the system for the login
+                       account, else through its switch, set by its parent,
+                       and the grant reaching its parent
+  sound device issue|revoke @output|@input grant
+  sound device issue|revoke @output <bus> broadcast
+  sound device issue|revoke @input <bus> gather
+                       for the login account: turn a device's switch on or off,
+                       or put the device on a bus end, or take it off
   sound connection show <account>
                        print the connection table of <account>
   sound connection set <account> <file>
                        replace the connection table of <account> with the lines
                        of <file>, - for standard input. A line is
                          gather|broadcast  <bus>  <endpoint>
-                       the bus a number or a name, in double quotes when it has
-                       a space; the endpoint @output, @input, or a regular
-                       expression matched against a program's name. A line
-                       beginning with # is a comment
+                       the bus its number; the endpoint a regular expression
+                       matched against a program's name. A line beginning with
+                       # is a comment
   sound connection reset <account>
                        put back the default connection table of <account>
   sound bus show       print the buses of this account's tree
-  sound bus set <number> <name>
-                       make or rename a bus; for the login account
+  sound bus make [<bus>]
+                       make a bus, by default the one past the highest; for the
+                       login account
   sound bus remove <bus>
                        remove a bus no connection table names; for the login
                        account
+  sound bus link|unlink <bus> <bus>
+                       add the first bus's sum to the second: link its
+                       broadcast end to the second's gather end, or unlink
+                       them; for the login account. A link that closes a loop
+                       is kept and not made, and shown red in the window
   file list <account>:<path>
                        print the entries of a directory of <account>
   file copy <account>:<path> ... <account>:<path> [<option> ...]
@@ -124,6 +138,19 @@ Usage: Account-Tree <command> [argument ...]
   file open <account>:<path>
                        open a file of <account> with the program the desktop
                        gives its kind, started under <account>, on your display
+  file share <account>:<path> ... <account> ...
+                       share the first account with each account named without
+                       a colon, as share ... with does, and open each item to
+                       the first account's group, under it: a file can be read,
+                       a directory read and searched, and so all below it; each
+                       directory above an item, up to the home, can be searched,
+                       which lets a member pass through without listing it.
+                       Group permission is not per member: an item open to the
+                       group is readable by every account the first one shares
+                       with, which the command lists
+  file unshare <account>:<path> ...
+                       take every group permission from each item and all below
+                       it; the shares stay
 
 <account>:<path> names a file of an account: the path is from the account's
 home unless it begins with /, and <account>: alone names the home. Account
@@ -378,11 +405,14 @@ def request_error(error):
 def sound__print_bus(sound):
   print("bus")
   for bus in sound["list__bus"]:
-    print(f"  {bus['number']:>3}  {bus['name']:<24}gather: {', '.join(bus['list__gather']) or '-'}"
+    print(f"  {bus['number']:>3}  gather: {', '.join(bus['list__gather']) or '-'}"
           f"    broadcast: {', '.join(bus['list__broadcast']) or '-'}")
-  print("device")
-  for device in sound["list__device"]:
-    print(f"  {device['device']:<29}{', '.join(device['list__holder']) or '-'}")
+
+def sound__print_link(sound):
+  if sound["list__bus_link"]:
+    print("bus link: broadcast end to gather end")
+    for link in sound["list__bus_link"]:
+      print(f"  bus {link['from']} broadcast -> bus {link['to']} gather" + ("    in a loop: not made" if link["is__cycle"] else ""))
 
 def sound__print_grant(sound):
   if sound["has__grant"]:
@@ -396,35 +426,37 @@ def sound__print(sound ,name):
   "print what sound show prints, from the value sound_show returns"
   sound__print_grant(sound)
   if not sound["is__configured"]:
-    print("  sound is not configured for the tree yet; the default buses below are made when its first permit is issued")
+    print("  sound is not configured for the tree yet; the default buses below are made when its first switch or permit is set")
+  print(f"the grant {'reaches' if sound['is__carried'] else 'does not reach'} {name}")
   sound__print_bus(sound)
   list__permit = [m["permit"] for m in sound["list__row"][0]["list__mark"]]
   width = max(len(r["name"]) for r in sound["list__row"]) + 2
-  print("permit")
+  print("row: the grant switch, then each bus end; a device's cell that cannot be set is none")
   print("  " + " " * width + "".join(f"{p:<13}" for p in list__permit))
   for r in sound["list__row"]:
     print(f"  {r['name']:<{width}}" + "".join(f"{m['mark']:<13}" for m in r["list__mark"]))
+  sound__print_link(sound)
   sound__print_connection(sound ,name)
 
 def sound__print_connection(sound ,name):
   if not sound["has__table"]:
-    print(f"{name} has no connection table; it is made when its first permit is issued")
+    print(f"{name} has no connection table; it is made when its grant switch is first turned on or its first permit issued")
     return
   print(f"connection table of {name}")
   for line in sound["connection"].splitlines():
     print(f"  {line}")
 
 def bus__number(sound ,text):
-  "the number of the bus text names, by number or name, or None"
+  "the number of the bus text names, by its number, or None"
   for bus in sound["list__bus"]:
-    if (text.isdigit() and bus["number"] == int(text)) or bus["name"] == text:
+    if text.isdigit() and bus["number"] == int(text):
       return bus["number"]
   return None
 
 def command__sound(rest):
   import Request·Composer as composer
-  if not rest or rest[0] not in ("show" ,"permit" ,"connection" ,"bus"):
-    print("Error: sound is given show, permit, connection or bus; run Account-Tree for the forms." ,file=sys.stderr)
+  if not rest or rest[0] not in ("show" ,"permit" ,"device" ,"connection" ,"bus"):
+    print("Error: sound is given show, permit, device, connection or bus; run Account-Tree for the forms." ,file=sys.stderr)
     return 1
   word ,rest = rest[0] ,rest[1:]
   current = AccountTree.acting_account().name
@@ -436,17 +468,33 @@ def command__sound(rest):
       if name is None: return 1
       sound__print(composer.sound_show(name) ,name)
       return 0
+    if word == "device":
+      if len(rest) not in (3 ,4) or rest[0] not in ("issue" ,"revoke"):
+        print("Error: sound device is given issue|revoke @output|@input grant, or issue|revoke <device> <bus> <end>." ,file=sys.stderr)
+        return 1
+      verb ,device ,rest = rest[0] ,rest[1] ,rest[2:]
+      if rest == ["grant"]:
+        permit = "grant"
+      elif len(rest) == 2 and rest[1] in ("gather" ,"broadcast"):
+        number = bus__number(composer.sound_show(current) ,rest[0])
+        if number is None:
+          print(f"Error: the tree has no bus {rest[0]!r}." ,file=sys.stderr); return 1
+        permit = f"{number}.{rest[1]}"
+      else:
+        print("Error: a device is given grant, or <bus> gather|broadcast." ,file=sys.stderr); return 1
+      report(composer.sound_device_issue(device ,permit ,verb == "issue"))
+      return 0
     if word == "permit":
       if len(rest) not in (3 ,4) or rest[0] not in ("issue" ,"revoke"):
-        print("Error: sound permit is given issue|revoke <account> <bus> gather|broadcast, or issue|revoke <account> @output|@input." ,file=sys.stderr)
+        print("Error: sound permit is given issue|revoke <account> grant, or issue|revoke <account> <bus> gather|broadcast." ,file=sys.stderr)
         return 1
       verb ,rest = rest[0] ,rest[1:]
       name = account_name(rest[0])
       if name is None: return 1
       if len(rest) == 2:
         permit = rest[1]
-        if not permit.startswith("@"):
-          print("Error: a device is @output or @input; a bus end is given as <bus> gather|broadcast." ,file=sys.stderr); return 1
+        if permit != "grant":
+          print("Error: give grant, for the grant switch, or a bus end as <bus> gather|broadcast; a device is set with sound device." ,file=sys.stderr); return 1
       else:
         if rest[2] not in ("gather" ,"broadcast"):
           print(f"Error: an end is gather or broadcast, not {rest[2]!r}." ,file=sys.stderr); return 1
@@ -480,8 +528,8 @@ def command__sound(rest):
       report(composer.sound_connection_set(name ,text))
       return 0
     # bus
-    if not rest or rest[0] not in ("show" ,"set" ,"remove"):
-      print("Error: sound bus is given show, set or remove." ,file=sys.stderr); return 1
+    if not rest or rest[0] not in ("show" ,"make" ,"remove" ,"link" ,"unlink"):
+      print("Error: sound bus is given show, make, remove, link or unlink." ,file=sys.stderr); return 1
     verb ,rest = rest[0] ,rest[1:]
     if verb == "show":
       if rest:
@@ -490,13 +538,27 @@ def command__sound(rest):
       sound__print_grant(sound)
       sound__print_bus(sound)
       return 0
-    if verb == "set":
-      if len(rest) != 2 or not rest[0].isdigit():
-        print("Error: sound bus set is given a number and a name, the name in quotes when it has a space." ,file=sys.stderr); return 1
-      report(composer.sound_bus_set(int(rest[0]) ,rest[1]))
+    if verb in ("link" ,"unlink"):
+      if len(rest) != 2:
+        print(f"Error: sound bus {verb} is given two buses, by number." ,file=sys.stderr); return 1
+      sound = composer.sound_show(current)
+      number__from ,number__to = bus__number(sound ,rest[0]) ,bus__number(sound ,rest[1])
+      for text ,number in ((rest[0] ,number__from) ,(rest[1] ,number__to)):
+        if number is None:
+          print(f"Error: the tree has no bus {text!r}." ,file=sys.stderr); return 1
+      report(composer.sound_bus_link(number__from ,number__to ,verb == "link"))
+      return 0
+    if verb == "make":
+      if len(rest) > 1 or (rest and not rest[0].isdigit()):
+        print("Error: sound bus make is given a bus number, or nothing for the one past the highest." ,file=sys.stderr); return 1
+      if rest:
+        number = int(rest[0])
+      else:
+        number = max((bus["number"] for bus in composer.sound_show(current)["list__bus"]) ,default=0) + 1
+      report(composer.sound_bus_make(number))
       return 0
     if len(rest) != 1:
-      print("Error: sound bus remove is given one bus, by number or name." ,file=sys.stderr); return 1
+      print("Error: sound bus remove is given one bus, by number." ,file=sys.stderr); return 1
     number = bus__number(composer.sound_show(current) ,rest[0])
     if number is None:
       print(f"Error: the tree has no bus {rest[0]!r}." ,file=sys.stderr); return 1
@@ -550,11 +612,32 @@ def entry__print(listing):
 
 def command__file(rest):
   import Request·Composer as composer
-  if not rest or rest[0] not in ("list" ,"copy" ,"move" ,"open"):
-    print("Error: file is given list, copy, move or open." ,file=sys.stderr)
+  if not rest or rest[0] not in ("list" ,"copy" ,"move" ,"open" ,"share" ,"unshare"):
+    print("Error: file is given list, copy, move, open, share or unshare." ,file=sys.stderr)
     return 1
   word ,rest = rest[0] ,rest[1:]
   try:
+    if word in ("share" ,"unshare"):
+      list__named = [file_argument(a) for a in rest if ":" in a]
+      if None in list__named: return 1
+      list__word = [a for a in rest if ":" not in a]
+      if not list__named:
+        print(f"Error: file {word} is given at least one item, <account>:<path>." ,file=sys.stderr); return 1
+      owner = {name for name ,_ in list__named}
+      if len(owner) != 1:
+        print(f"Error: the items of one {word} are of one account." ,file=sys.stderr); return 1
+      if any(not path for _ ,path in list__named):
+        print(f"Error: file {word} is given items in a home, not the home itself." ,file=sys.stderr); return 1
+      list__path = [path for _ ,path in list__named]
+      if word == "unshare":
+        if list__word:
+          print("Error: file unshare is given items only, each <account>:<path>." ,file=sys.stderr); return 1
+        report(composer.file_unshare(owner.pop() ,list__path)); return 0
+      if not list__word:
+        print("Error: file share is given the accounts to share with, after the items." ,file=sys.stderr); return 1
+      list__member = [account_name(a) for a in list__word]
+      if None in list__member: return 1
+      report(composer.file_share(owner.pop() ,list__path ,list__member)); return 0
     if word in ("list" ,"open"):
       if len(rest) != 1:
         print(f"Error: file {word} is given one <account>:<path>." ,file=sys.stderr); return 1

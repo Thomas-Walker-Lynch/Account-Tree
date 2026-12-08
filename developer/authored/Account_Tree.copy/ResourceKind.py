@@ -2,7 +2,7 @@
 """
 ResourceKind - the kinds of resource an account can be allocated
 
-Each resource kind is listed once here. The window builds its Allocate
+Each resource kind is listed once here. The window builds its Make
 panel from this list, so a kind that is listed but has no action yet
 appears greyed out. Writing the window's part for a kind is the step that
 turns its button on: set action to the name of the resource window's method
@@ -58,7 +58,7 @@ LIST__KIND = [
   ResourceKind("display" ,"device",
     "permission to open windows on the parent account's display"),
   ResourceKind("sound" ,"device",
-    "permits for the ends of the tree's buses and for the devices, and the connection table; in the Sound panel",
+    "permits for the ends of the tree's buses and for the devices, and the connection table; in the Sound window",
     "sound__focus"),
   ResourceKind("graphics chip" ,"device",
     "use of the GPU, or of a virtual slice of it"),

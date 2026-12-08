@@ -28,25 +28,32 @@ the definition in Request·Language.py. They are LIST__CHECK:
                                       account above it allow one more
                  deallocate           the account is below it, and every
                                       account below that one is deallocated
+                 file_share           the sharing account and each member are
+                 file_unshare         the asking account or below it, the
+                                      sharing account with its home mounted
+                                      and held by no transfer
                  share_with           the sharing account and each member
                  share_remove         are the asking account or below it, on
                                       one storage, and no member is the
                                       sharing account
                  sound_show           the account is the asking account or
                                       below it, in a tree on its storage
-                 sound_permit_issue   the login account of the tree issues
-                 sound_permit_revoke  and revokes every permit in it;
-                                      another account those of the
-                                      accounts below it, for a permit it
-                                      holds
+                 sound_permit_issue   an account's grant switch and permits
+                 sound_permit_revoke  are set by an account above it, and the
+                                      login account's permits by itself too;
+                                      its grant is the system's
+                 sound_device_issue   a device's row is set by the login
+                 sound_device_revoke  account, @output on broadcast ends and
+                                      @input on gather ends
                  sound_connection_set the account is the asking account or
                  sound_connection_reset below it and has a table; a new
                                       table's lines are well formed, name
                                       the tree's buses, and in the login
                                       account's table are device lines only
-                 sound_bus_set        the asking account is the tree's login
+                 sound_bus_make       the asking account is the tree's login
                  sound_bus_remove     account; a bus removed is named in no
-                                      connection table
+                 sound_bus_link       connection table; a link joins two
+                 sound_bus_unlink     buses of the tree
                  sound_route_show     the asking account is in a tree
                see Request·Record.py and Sound.py
   filesystem   the display the request names is the asking account's, or
@@ -219,15 +226,50 @@ def check_language(list__instruction_view ,data ,constraint ,gate_invoking_accou
       list__problem += [at + p for p in display__problem(value[2])]
       if not value[2]["display"] and not value[2]["wayland_display"]:
         list__problem.append(at + "no display is given, so there is nothing to open the file on")
-  elif view.operation in ("sound_bus_set" ,"sound_bus_remove"):
+  elif view.operation in ("file_share" ,"file_unshare"):
+    at = f"@{view.index} {view.operation}: "
+    value = literal(view)
+    list__member = value[2] if view.operation == "file_share" else []
+    for name in [value[0]] + list__member:
+      problem = valid_name(name)
+      if problem:
+        list__problem.append(at + f"account {clean(repr(name))}: {problem}")
+    if not value[1]:
+      list__problem.append(at + "no item is given")
+    if len(value[1]) > FILE_PATH__COUNT_MAX:
+      list__problem.append(at + f"at most {FILE_PATH__COUNT_MAX} items are given at once")
+    for path in value[1]:
+      problem = file_path__problem(path)
+      if problem:
+        list__problem.append(at + problem)
+      elif not path:
+        list__problem.append(at + "an item is the home itself; give what is in it")
+    if view.operation == "file_share":
+      if not list__member:
+        list__problem.append(at + "no account to share with is given")
+      if len(set(list__member)) != len(list__member):
+        list__problem.append(at + "an account is given twice")
+      if value[0] in list__member:
+        list__problem.append(at + f"{value[0]} is given as sharing with itself")
+  elif view.operation in ("sound_device_issue" ,"sound_device_revoke"):
+    at = f"@{view.index} {view.operation}: "
+    device ,permit = literal(view)
+    if device not in Sound.LIST__DEVICE:
+      list__problem.append(at + f"{clean(repr(device))} is not a device; the devices are {' and '.join(Sound.LIST__DEVICE)}")
+    try:
+      Sound.permit__parse(permit)
+    except ValueError as error:
+      list__problem.append(at + clean(str(error)))
+  elif view.operation in ("sound_bus_link" ,"sound_bus_unlink"):
+    at = f"@{view.index} {view.operation}: "
+    for number in literal(view):
+      if not 0 < number <= Sound.BUS_NUMBER__MAX:
+        list__problem.append(at + f"a bus number is from 1 to {Sound.BUS_NUMBER__MAX}")
+  elif view.operation in ("sound_bus_make" ,"sound_bus_remove"):
     at = f"@{view.index} {view.operation}: "
     value = literal(view)
     if not 0 < value[0] <= Sound.BUS_NUMBER__MAX:
       list__problem.append(at + f"a bus number is from 1 to {Sound.BUS_NUMBER__MAX}")
-    if view.operation == "sound_bus_set":
-      problem = Sound.bus_name__problem(value[1])
-      if problem:
-        list__problem.append(at + f"bus name {clean(repr(value[1]))}: {problem}")
   return list__problem
 
 def check_constraint(list__instruction_view ,data ,constraint ,gate_invoking_account):
@@ -272,6 +314,15 @@ def check_record(list__instruction_view ,data ,constraint ,gate_invoking_account
           if below:
             found = [f"accounts below {value[0]} remain; deallocate them first: {', '.join(below)}"]
         list__problem += [at + p for p in found]
+      elif view.operation in ("file_share" ,"file_unshare"):
+        account_name = value[0]
+        if account_name != gate_invoking_account:
+          list__problem += [at + p for p in record.account__below(system_db ,gate_invoking_account ,account_name)]
+        list__problem += [at + p for p in hold__problem(account_name)]
+        for member in (value[2] if view.operation == "file_share" else []):
+          if member == gate_invoking_account: continue
+          list__problem += [at + p for p in record.account__below(system_db ,gate_invoking_account ,member
+                                                                 ,("active",) ,is__mounted=False)]
       elif view.operation in ("share_with" ,"share_remove"):
         account_name ,list__member = value
         if account_name != gate_invoking_account:
@@ -309,10 +360,14 @@ def sound__problem(system_db ,asking ,operation ,value):
       return [f"{asking} is in no tree whose login account is on its storage"]
     if operation == "sound_route_show":
       return []
-    if operation == "sound_bus_set":
-      return Sound.bus_set__problem(storage_db ,account__asking ,value[0] ,value[1])
+    if operation == "sound_bus_make":
+      return Sound.bus_make__problem(storage_db ,account__asking ,value[0])
+    if operation in ("sound_bus_link" ,"sound_bus_unlink"):
+      return Sound.bus_link__problem(storage_db ,account__asking ,value[0] ,value[1])
     if operation == "sound_bus_remove":
       return Sound.bus_remove__problem(system_db ,storage_db ,account__asking ,value[0])
+    if operation in ("sound_device_issue" ,"sound_device_revoke"):
+      return Sound.device_issue__problem(storage_db ,account__asking ,value[0] ,value[1])
     name = value[0]
     if name == asking:
       account = account__asking

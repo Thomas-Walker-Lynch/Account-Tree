@@ -42,23 +42,33 @@ who asked and what the account tree allows. A journal holds one request.
                        end those shares
   sound_show(account_name ,>sound)
                        what the window shows of account_name's sound: its
-                       tree's buses with the accounts holding each end, the
-                       marks of the permits of account_name and its child
-                       accounts, and account_name's connection table
+                       tree's buses with the accounts and devices on each end,
+                       whether the grant reaches account_name, the marks of
+                       the rows of account_name, the devices and its child
+                       accounts, the links between buses, and account_name's
+                       connection table
   sound_permit_issue(account_name ,permit)
   sound_permit_revoke(account_name ,permit)
-                       issue account_name a permit, or revoke it: for a bus
-                       end, as 1.gather or 2.broadcast, or a device, @output
-                       or @input
+                       issue account_name a permit, or revoke it: grant, its
+                       grant switch, or a bus end, as 1.gather or 2.broadcast
+  sound_device_issue(device ,permit)
+  sound_device_revoke(device ,permit)
+                       set a device's row, @output or @input, in the asking
+                       account's tree, the asking account being its login
+                       account: grant, its switch, or a bus end it is put on
   sound_connection_set(account_name ,text__connection)
                        replace account_name's connection table with the text
   sound_connection_reset(account_name)
                        put account_name's default connection table back
-  sound_bus_set(bus__number ,bus__name)
-                       make or rename a bus of the asking account's tree, the
-                       asking account being its login account
+  sound_bus_make(bus__number)
+                       make a bus of the asking account's tree, the asking
+                       account being its login account
   sound_bus_remove(bus__number)
                        remove a bus no connection table names
+  sound_bus_link(bus__number ,bus__number)
+  sound_bus_unlink(bus__number ,bus__number)
+                       link the first bus's broadcast end to the second's
+                       gather end, or unlink them, for the login account
   sound_route_show(>route)
                        what the asking account's router is to do: its program
                        lines in force and its FIFOs, or, for the login
@@ -74,6 +84,13 @@ who asked and what the account tree allows. A journal holds one request.
                        second, each read under the first and made under the
                        second; both accounts are the asking account or below
                        it. See Transfer.py for the options
+  file_share(account_name ,list__file_path ,list__account_name)
+                       share account_name with each account of the list, as
+                       share_with does, and open each item of account_name's
+                       home to its group, under account_name: see Share·File.py
+  file_unshare(account_name ,list__file_path)
+                       close each item of account_name's home to its group,
+                       under account_name; the shares stay
   file_open(account_name ,file_path ,display)
                        open a file of account_name with the program the desktop
                        gives its kind, xdg-open, started as a session of
@@ -97,22 +114,24 @@ DEFINITION = {
     ,["permit" ,"text"]
     ,["text__connection" ,"text"]
     ,["bus__number" ,"integer"]
-    ,["bus__name" ,"text"]
-    ,["sound_bus" ,["dictionary" ,["number" ,"integer"] ,["name" ,"text"]
+    ,["sound_bus" ,["dictionary" ,["number" ,"integer"]
                     ,["list__gather" ,["list" ,"text"]] ,["list__broadcast" ,["list" ,"text"]]]]
-    ,["sound_device" ,["dictionary" ,["device" ,"text"] ,["list__holder" ,["list" ,"text"]]]]
+    ,["device" ,"text"]
     ,["sound_mark" ,["dictionary" ,["permit" ,"text"] ,["mark" ,"text"]]]
-    ,["sound_row" ,["dictionary" ,["name" ,"text"] ,["list__mark" ,["list" ,"sound_mark"]]]]
-    ,["sound" ,["dictionary" ,["login" ,"text"] ,["has__grant" ,"boolean"] ,["is__configured" ,"boolean"]
-                ,["list__bus" ,["list" ,"sound_bus"]] ,["list__device" ,["list" ,"sound_device"]]
-                ,["list__row" ,["list" ,"sound_row"]] ,["has__table" ,"boolean"] ,["connection" ,"text"]]]
-    ,["route_bus" ,["dictionary" ,["number" ,"integer"] ,["name" ,"text"]]]
+    ,["sound_row" ,["dictionary" ,["name" ,"text"] ,["kind" ,"text"] ,["list__mark" ,["list" ,"sound_mark"]]]]
+    ,["sound_bus_link" ,["dictionary" ,["from" ,"integer"] ,["to" ,"integer"] ,["is__cycle" ,"boolean"]]]
+    ,["sound" ,["dictionary" ,["login" ,"text"] ,["has__grant" ,"boolean"] ,["is__carried" ,"boolean"]
+                ,["is__configured" ,"boolean"] ,["list__bus" ,["list" ,"sound_bus"]]
+                ,["list__row" ,["list" ,"sound_row"]] ,["list__bus_link" ,["list" ,"sound_bus_link"]]
+                ,["has__table" ,"boolean"] ,["connection" ,"text"]]]
+    ,["route_bus" ,["dictionary" ,["number" ,"integer"]]]
     ,["route_line" ,["dictionary" ,["end" ,"text"] ,["bus__number" ,"integer"] ,["pattern" ,"text"]]]
     ,["route_fifo" ,["dictionary" ,["account" ,"text"] ,["bus__number" ,"integer"] ,["end" ,"text"] ,["path" ,"text"]]]
     ,["route_device" ,["dictionary" ,["device" ,"text"] ,["bus__number" ,"integer"] ,["end" ,"text"]]]
+    ,["route_bus_link" ,["dictionary" ,["from" ,"integer"] ,["to" ,"integer"]]]
     ,["route" ,["dictionary" ,["is__hub" ,"boolean"] ,["list__bus" ,["list" ,"route_bus"]]
                 ,["list__line" ,["list" ,"route_line"]] ,["list__fifo" ,["list" ,"route_fifo"]]
-                ,["list__device" ,["list" ,"route_device"]]]]
+                ,["list__device" ,["list" ,"route_device"]] ,["list__bus_link" ,["list" ,"route_bus_link"]]]]
     ,["file_path" ,"text"]
     ,["list__file_path" ,["list" ,"text"]]
     ,["file_option" ,["dictionary" ,["exist" ,"text"] ,["merge" ,"text"] ,["is__move" ,"boolean"]
@@ -129,14 +148,17 @@ DEFINITION = {
     ,["format__share" ,["in" ,"account_name"] ,["in" ,"list__account_name"]]
     ,["format__sound_show" ,["in" ,"account_name"] ,["out" ,"sound"]]
     ,["format__sound_permit" ,["in" ,"account_name"] ,["in" ,"permit"]]
+    ,["format__sound_device" ,["in" ,"device"] ,["in" ,"permit"]]
     ,["format__sound_connection_set" ,["in" ,"account_name"] ,["in" ,"text__connection"]]
-    ,["format__sound_bus_set" ,["in" ,"bus__number"] ,["in" ,"bus__name"]]
-    ,["format__sound_bus_remove" ,["in" ,"bus__number"]]
+    ,["format__sound_bus" ,["in" ,"bus__number"]]
+    ,["format__sound_bus_link" ,["in" ,"bus__number"] ,["in" ,"bus__number"]]
     ,["format__sound_route_show" ,["out" ,"route"]]
     ,["format__file_list" ,["in" ,"account_name"] ,["in" ,"file_path"] ,["out" ,"file_listing"]]
     ,["format__file_copy" ,["in" ,"account_name"] ,["in" ,"list__file_path"] ,["in" ,"account_name"] ,["in" ,"file_path"]
       ,["in" ,"file_option"]]
     ,["format__file_open" ,["in" ,"account_name"] ,["in" ,"file_path"] ,["in" ,"display"]]
+    ,["format__file_share" ,["in" ,"account_name"] ,["in" ,"list__file_path"] ,["in" ,"list__account_name"]]
+    ,["format__file_unshare" ,["in" ,"account_name"] ,["in" ,"list__file_path"]]
   ]
   ,"list__result": ["session" ,"made" ,"sound" ,"route" ,"file_listing"]
   ,"map__instruction": {
@@ -149,13 +171,19 @@ DEFINITION = {
     ,"sound_show": "format__sound_show"
     ,"sound_permit_issue": "format__sound_permit"
     ,"sound_permit_revoke": "format__sound_permit"
+    ,"sound_device_issue": "format__sound_device"
+    ,"sound_device_revoke": "format__sound_device"
     ,"sound_connection_set": "format__sound_connection_set"
     ,"sound_connection_reset": "format__account"
-    ,"sound_bus_set": "format__sound_bus_set"
-    ,"sound_bus_remove": "format__sound_bus_remove"
+    ,"sound_bus_make": "format__sound_bus"
+    ,"sound_bus_remove": "format__sound_bus"
+    ,"sound_bus_link": "format__sound_bus_link"
+    ,"sound_bus_unlink": "format__sound_bus_link"
     ,"sound_route_show": "format__sound_route_show"
     ,"file_list": "format__file_list"
     ,"file_copy": "format__file_copy"
     ,"file_open": "format__file_open"
+    ,"file_share": "format__file_share"
+    ,"file_unshare": "format__file_unshare"
   }
 }

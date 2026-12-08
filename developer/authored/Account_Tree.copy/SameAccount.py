@@ -167,7 +167,31 @@ def is__same_account(system_spec ,storage_spec ,make_system_account ,log ,previe
   opened = open_sides(system_spec ,storage_spec ,log)
   if opened is None: return
   system_db ,storage_db = opened
-  same_account__map(system_db ,storage_db ,system_spec["account"] ,storage_spec["account"] ,make_system_account ,log ,preview)
+  if same_account__map(system_db ,storage_db ,system_spec["account"] ,storage_spec["account"] ,make_system_account ,log ,preview):
+    home__mount__if_attached(system_db ,storage_db ,dirpa__Account_Tree(storage_spec["dirp__storage"]) ,system_spec["account"]
+                             ,log ,preview)
+
+def home__mount__if_attached(system_db ,storage_db ,dirpa__Account_Tree_ ,system_account__name ,log ,preview):
+  """
+  Mount the home of a system account just mapped, as attach would, when its
+  storage is attached here: when the home of another account of the same
+  storage database is mounted now. A storage not attached yet is left for
+  attach, which checks the storage's line of copies first.
+  """
+  database_uuid = storage_db.uuid()
+  list__row = system_db.rows("SELECT * FROM system_map WHERE database_uuid = ? AND state = 'in use'" ,(database_uuid,))
+  is__attached = any(Kernel.is__mount_point(DIRPA__HOME / r["system_account__name"]) for r in list__row
+                     if r["system_account__name"] != system_account__name)
+  if not is__attached:
+    log.line("kept" ,f"{DIRPA__HOME / system_account__name}" ,"not mounted: the storage is not attached here; attach mounts it")
+    return
+  if preview:
+    log.line("mounted" ,f"{DIRPA__HOME / system_account__name}" ,"idmapped, once mapped, as the storage is attached here")
+    return
+  row = system_db.row("SELECT * FROM system_map WHERE system_account__name = ? AND state = 'in use'" ,(system_account__name,))
+  if row is None: return
+  import Storage   # here, as Storage imports this module
+  Storage.attach_account(dirpa__Account_Tree_ ,storage_db ,row ,log ,preview)
 
 def same_account__map(system_db ,storage_db ,system_account__name ,storage_account__name ,make_system_account ,log ,preview):
   """

@@ -130,8 +130,7 @@ CREATE TABLE IF NOT EXISTS sound_bus (
 
 -- A row for each permit an account holds for one end of one bus of its
 -- tree; made is when it was issued. Whether it is in force is worked out:
--- held, and the parent's in force, or, for the login account, its grant of
--- sound held.
+-- held, and the account's row active; see sound_grant_switch.
 CREATE TABLE IF NOT EXISTS sound_permit_bus_end (
   database_uid  INTEGER NOT NULL,
   bus__number   INTEGER NOT NULL,
@@ -140,8 +139,9 @@ CREATE TABLE IF NOT EXISTS sound_permit_bus_end (
   PRIMARY KEY (database_uid ,bus__number ,bus_end)
 );
 
--- A row for each permit an account holds for a device of the hub; made is
--- when it was issued.
+-- A row for each permit an account held for a device of the hub, in version 1
+-- of a tree's sound records. Version 2 makes devices rows of their own,
+-- sound_device_switch and sound_device_bus_end, and reads this table no more.
 CREATE TABLE IF NOT EXISTS sound_permit_device (
   database_uid  INTEGER NOT NULL,
   device        TEXT NOT NULL CHECK (device IN ('@output' ,'@input')),
@@ -166,6 +166,56 @@ CREATE TABLE IF NOT EXISTS sound_connection (
   endpoint__kind  TEXT NOT NULL CHECK (endpoint__kind IN ('program' ,'device' ,'comment')),
   endpoint        TEXT NOT NULL,
   PRIMARY KEY (database_uid ,line__number)
+);
+
+-- The grant switch of each account whose switch is on: the left column of the
+-- sound matrix. A child account's switch is set by an account above it; the
+-- login account's by itself. A row is active, its permits in force, when its
+-- switch is on and the grant reaches it from above: for the login account,
+-- the system's grant; for another, its parent's grant reaching it and its
+-- parent's switch for it on.
+CREATE TABLE IF NOT EXISTS sound_grant_switch (
+  database_uid  INTEGER PRIMARY KEY,
+  made          TEXT NOT NULL
+);
+
+-- A device of the hub, @output or @input, is a row of the login account's
+-- matrix of its own: its grant switch, set by the login account, and the bus
+-- ends it is on, @output on broadcast ends and @input on gather ends.
+CREATE TABLE IF NOT EXISTS sound_device_switch (
+  login__database_uid  INTEGER NOT NULL,
+  device               TEXT NOT NULL CHECK (device IN ('@output' ,'@input')),
+  made                 TEXT NOT NULL,
+  PRIMARY KEY (login__database_uid ,device)
+);
+
+CREATE TABLE IF NOT EXISTS sound_device_bus_end (
+  login__database_uid  INTEGER NOT NULL,
+  device               TEXT NOT NULL CHECK (device IN ('@output' ,'@input')),
+  bus__number          INTEGER NOT NULL,
+  bus_end              TEXT NOT NULL CHECK (bus_end IN ('gather' ,'broadcast')),
+  made                 TEXT NOT NULL,
+  PRIMARY KEY (login__database_uid ,device ,bus__number ,bus_end)
+);
+
+-- A link from one bus's broadcast end to another bus's gather end: the sum
+-- of the first is added to the second. Made only from the login account. A
+-- link in a loop is kept, shown red, and not made in the hub.
+CREATE TABLE IF NOT EXISTS sound_bus_link (
+  login__database_uid   INTEGER NOT NULL,
+  from__bus__number     INTEGER NOT NULL,
+  to__bus__number       INTEGER NOT NULL,
+  made                  TEXT NOT NULL,
+  PRIMARY KEY (login__database_uid ,from__bus__number ,to__bus__number)
+);
+
+-- The form a tree's sound records are in. Version 2 has grant switches and
+-- device rows; a tree configured before has no row here, and is brought to
+-- version 2 the first time it is read for a change or a route.
+CREATE TABLE IF NOT EXISTS sound_tree_version (
+  login__database_uid  INTEGER PRIMARY KEY,
+  version              INTEGER NOT NULL,
+  made                 TEXT NOT NULL
 );
 
 -- Every change. hash covers previous_hash, series, description, change and nonce.

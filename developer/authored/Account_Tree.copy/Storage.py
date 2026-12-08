@@ -452,6 +452,8 @@ def account__make(dirp__storage ,name ,database_uid ,parent ,make_system_account
     if system_db is None: return
     if not SameAccount.same_account__map(system_db ,db ,name ,name ,True ,log ,preview):
       storage_account__undo(db ,name ,database_uid ,dirp__home if is__home_made else None ,log)
+      return
+    SameAccount.home__mount__if_attached(system_db ,db ,dirpa__Account_Tree(dirp__storage) ,name ,log ,preview)
 
 def storage_account__undo(db ,name ,database_uid ,dirp__home ,log):
   """

@@ -1,7 +1,7 @@
 # -*- mode: python; coding: utf-8; python-indent-offset: 2; indent-tabs-mode: nil -*-
 """
 Sound·Router - the router: what carries out an account's sound in its own
-PipeWire, under the account. See developer/design_audio.html.
+PipeWire, under the account. See document/design_audio.html.
 
 The router asks the request gate, with sound_route_show, what it is to do,
 at start, each time its tree's notice is written (Notice.py), and when told
@@ -141,15 +141,15 @@ def plan__of(route ,name):
   if route is None:
     return plan
   plan.is__hub = route["is__hub"]
-  map__bus = {bus["number"]: bus["name"] for bus in route["list__bus"]}
+  map__bus = {bus["number"]: f"bus {bus['number']}" for bus in route["list__bus"]}
   # the bit bucket: the default output and input of an account other than
   # the login account, whose defaults are the person's chosen devices
   priority = 1 if plan.is__hub else 2000
   plan.node.append(node__null(NODE__BIT_BUCKET_SINK ,"bit bucket" ,"Audio/Sink" ,priority))
   plan.node.append(node__null(NODE__BIT_BUCKET_SOURCE ,"bit bucket" ,"Audio/Source/Virtual" ,priority))
   if plan.is__hub:
-    for number ,bus_name in sorted(map__bus.items()):
-      plan.node.append(node__null(node__bus(number) ,bus_name ,"Audio/Bus" ,0))
+    for number ,description in sorted(map__bus.items()):
+      plan.node.append(node__null(node__bus(number) ,description ,"Audio/Bus" ,0))
     for fifo in route["list__fifo"]:
       number ,end = fifo["bus__number"] ,fifo["end"]
       stream = node__tunnel(fifo["account"] ,number ,end)
@@ -163,6 +163,12 @@ def plan__of(route ,name):
           plan.link.add((f"{stream}:output_{c}" ,f"{node__bus(number)}:input_{c}"))
         else:
           plan.link.add((f"{node__bus(number)}:monitor_{c}" ,f"{stream}:input_{c}"))
+    # a bus's sum added to another bus: its monitor linked to the other's
+    # input; a link in a loop is not in the route
+    for link in route.get("list__bus_link" ,[]):
+      if link["from"] in map__bus and link["to"] in map__bus and link["from"] != link["to"]:
+        for c in LIST__CHANNEL:
+          plan.link.add((f"{node__bus(link['from'])}:monitor_{c}" ,f"{node__bus(link['to'])}:input_{c}"))
     for device in route["list__device"]:
       number ,end = device["bus__number"] ,device["end"]
       if number not in map__bus: continue

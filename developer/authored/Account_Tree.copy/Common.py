@@ -17,10 +17,9 @@ import Kernel
 from Kernel import KernelError
 from SystemAccount import SystemAccountError
 
-# The version of Account-Tree: the standard it keeps, then the number of the
-# last pass applied, so version tells whether a pass is installed. Each pass
-# raises the last number to its own.
-VERSION = "v5.0.37"
+# The version of Account-Tree, from the pass mark in Version.py: the standard
+# it keeps, then the number of the last pass applied.
+from Version import VERSION
 
 DIRPA__HOME = Path("/home")
 # a parent account's name and its child account's last name are joined by this

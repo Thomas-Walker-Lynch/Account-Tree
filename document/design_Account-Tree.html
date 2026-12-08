@@ -214,6 +214,7 @@
         home/Account-Tree/database.sqlite3                      the storage database, root's, mode 0600
         home/Account-Tree/account-data/                         root's, mode 0700
         home/Account-Tree/account-data/&lt;name&gt;               the home of each storage account, by name
+        home/Account-Tree/account-data/&lt;name&gt;/workspace     where the person works, the home's owner, group and permission bits
         home/Account-Tree/account-deallocated/                  root's, mode 0700
         home/Account-Tree/account-deallocated/&lt;name&gt;.&lt;time&gt;  the home of a deallocated account, which only the administrator removes
         home/&lt;other&gt;                                         anything else, such as the homes of unmanaged accounts
@@ -221,6 +222,10 @@
 
       <p>
         Everything Account-Tree keeps on a storage is under its Account-Tree directory, so the storage can carry other things beside it, and the storage database sits with the data it describes. <RT·code>account-data</RT·code> holds the accounts' homes; on a running system each is reached through an idmapped mount at <RT·code>/home/&lt;system account&gt;</RT·code>. A deallocated account's home is moved to <RT·code>account-deallocated</RT·code>, its name followed by the UTC time of the move, so the name can be given to a new account while the old files remain. An account named <RT·code>database</RT·code> cannot collide with anything of Account-Tree's, because homes are a level below.
+      </p>
+
+      <p>
+        Each home is made with a <RT·code>workspace</RT·code> in it, the directory the person works in, since the home itself fills with what programs keep there. The workspace takes the home's owner, group and permission bits, so a home shared by group permission has a workspace shared the same way. It is made on the storage, in <RT·code>account-data</RT·code>, and not through <RT·code>/home/&lt;name&gt;</RT·code>: that mount is idmapped, and a directory root made through it would be owned by a uid the map does not carry. <RT·code>Account-Tree_admin workspace make &lt;system account&gt; ...</RT·code> adds a workspace to accounts made before homes had one, and leaves one already there alone.
       </p>
 
       <p>
@@ -466,7 +471,7 @@
       </p>
 
       <p>
-        The first time a storage account is made the same account as a system account on a system, the storage database records that system in <RT·code>system_seen</RT·code>. That and the system map row together are what 5.0 calls an introduction; in 6.0 it is also when keys are exchanged. <RT·code>account make</RT·code> with <RT·code>make-system-account</RT·code> makes a storage account and, in the same command, a system account of the same name, the same account as it.
+        The first time a storage account is made the same account as a system account on a system, the storage database records that system in <RT·code>system_seen</RT·code>. That and the system map row together are what 5.0 calls an introduction; in 6.0 it is also when keys are exchanged. <RT·code>account make</RT·code> with <RT·code>make-system-account</RT·code> makes a storage account and, in the same command, a system account of the same name, the same account as it. Both commands then mount the home at <RT·code>/home/&lt;system account&gt;</RT·code>, as attach would, when the storage is attached here, which they take to be so when the home of another account of the same storage database is mounted; a storage not attached yet is left for attach, which checks its line of copies first.
       </p>
 
       <p>
@@ -555,7 +560,7 @@
         <li><RT·code>enter</RT·code>(account_name, display, terminal_type, &gt;session): start a login session of an account below the requesting account, on a new terminal. display names the requesting account's display: <RT·code>DISPLAY</RT·code>, the Wayland socket's absolute path and the X authority file's absolute path, each empty where there is none. terminal_type is the <RT·code>TERM</RT·code> the session is given. Result: session, holding the terminal's master side, a descriptor. Described under Login and entering.</li>
         <li><RT·code>window_open</RT·code>(account_name, display): start the resource window of an account below the requesting account, running under it, as a session of it with no terminal, on the requesting account's display, which is given as <RT·code>enter</RT·code> gives it. The session runs the account's login shell, so the window finds the programs and the Python a shell of the account would, and the shell runs <RT·code>Account-Tree window .</RT·code>. What the window writes goes to the journal under the unit's name, which the result reports.</li>
         <li><RT·code>file_list</RT·code>(account_name, file_path, &gt;file_listing), <RT·code>file_copy</RT·code>(account_name, list__file_path, account_name, file_path, file_option) and <RT·code>file_open</RT·code>(account_name, file_path, display): see Transfer.</li>
-        <li><RT·code>make_child_account</RT·code>(account_name, &gt;made): make account_name, whose parent, the name before its last middle dot, is the requesting account or an account below it, active, and not the system account of a branch, on the parent's storage. Steps: a database uid, never given before, and the account row in the storage database; a system uid, never given before, and the row in the system map; the system account; the home in <RT·code>account-data</RT·code>, owned by the database uid, mode 0700; the mount of it at <RT·code>/home/&lt;name&gt;</RT·code>. Result: made, the account's name, database uid and system uid.</li>
+        <li><RT·code>make_child_account</RT·code>(account_name, &gt;made): make account_name, whose parent, the name before its last middle dot, is the requesting account or an account below it, active, and not the system account of a branch, on the parent's storage. Steps: a database uid, never given before, and the account row in the storage database; a system uid, never given before, and the row in the system map; the system account; the home in <RT·code>account-data</RT·code>, owned by the database uid, mode 0700, with its workspace; the mount of it at <RT·code>/home/&lt;name&gt;</RT·code>. Result: made, the account's name, database uid and system uid.</li>
         <li><RT·code>deallocate</RT·code>(account_name): remove an account below the requesting account, with no account below it that is not deallocated. Its processes are ended and its home unmounted; its system account is deleted, with the files it left in <RT·code>/tmp</RT·code>, <RT·code>/var/tmp</RT·code> and <RT·code>/dev/shm</RT·code>; its uids are retired; its rows in <RT·code>account_setting</RT·code> and <RT·code>account_share</RT·code> are deleted; and its home is moved to <RT·code>account-deallocated</RT·code>. An account whose parent is not in its storage database, which includes every login account, is not deallocated through the gate.</li>
         <li><RT·code>share_with</RT·code>(account_name, list__account_name) and <RT·code>share_remove</RT·code>(account_name, list__account_name): make or end the shares of account_name with each account of the list. Every account named is the requesting account or below it, all of one storage database, and no member is account_name itself. Described under Share.</li>
         <li><RT·code>sound_show</RT·code>, <RT·code>sound_permit_issue</RT·code>, <RT·code>sound_permit_revoke</RT·code>, <RT·code>sound_connection_set</RT·code>, <RT·code>sound_connection_reset</RT·code>, <RT·code>sound_bus_set</RT·code>, <RT·code>sound_bus_remove</RT·code> and <RT·code>sound_route_show</RT·code>: the sound of a tree, its buses, permits and connection tables, and what a router is to do. Described in <RT·code>design_audio.html</RT·code>; implemented in <RT·code>Sound.py</RT·code>, whose checks the guard calls.</li>
@@ -757,9 +762,13 @@
         systemd-run --quiet --collect --unit=Account-Tree_enter-&lt;uid&gt;-&lt;hex&gt; --service-type=exec
           --uid=&lt;uid&gt; --gid=&lt;gid&gt; --property=PAMName=login --property=TTYPath=&lt;slave&gt;
           --property=StandardInput=tty --property=StandardOutput=tty --property=StandardError=tty
-          --property=TTYReset=yes --property=TTYVHangup=yes --property=WorkingDirectory=~
+          --property=TTYReset=yes --property=TTYVHangup=yes --property=WorkingDirectory=&lt;workspace, or ~&gt;
           ... &lt;the account's login shell&gt;
       </RT·code>
+
+      <p>
+        The shell starts in the workspace of the account's home, <RT·code>/home/&lt;name&gt;/workspace</RT·code>, when the home has one, a directory and not a link; otherwise in the home. A home fills with what programs keep there, dot files, caches and the settings of desktop programs, so the person works in a directory of their own inside it. <RT·code>HOME</RT·code> stays the home, where those programs look. systemd changes to the working directory after it has changed to the account's uid, so the account reaches it with its own permissions.
+      </p>
 
       <p>
         <RT·code>PAMName=login</RT·code> opens a PAM session for the service, through which <RT·code>pam_systemd</RT·code> registers a login session of the account and starts its runtime directory and its systemd <RT·code>--user</RT·code> instance, so the account runs its own services, its sound service among them. Registering the session moves the shell out of the service's cgroup into a session scope in the account's own slice, <RT·code>user-&lt;uid&gt;.slice/session-&lt;n&gt;.scope</RT·code>, beside its user service manager, so whatever is done to an account's processes through its slice reaches the shell that was entered and everything started from it. <RT·code>window_open</RT·code> starts its session the same way. The gate waits for its interpreter's verdict, so the interpreter cannot be the session itself; with the service started, it returns. The asking program, through <RT·code>Terminal.relay</RT·code>, puts its own terminal in raw mode and relays it to the master side until the session's shell ends, passing on changes of window size. The session runs in the terminal the person typed the command in, and every program started from its shell runs under the entered account.
@@ -789,6 +798,29 @@
 
       <p>
         <RT·code>with</RT·code> and <RT·code>remove</RT·code> are the requests <RT·code>share_with</RT·code> and <RT·code>share_remove</RT·code>. The interpreter writes the share into <RT·code>account_share</RT·code> and changes the group on this system, so the share holds on every system the storage is plugged into, made again at each attach. <RT·code>list</RT·code> reads <RT·code>/etc/group</RT·code>, and prints the shares made on this system. A share between accounts of two storage databases is not recorded, since neither database could make it alone.
+      </p>
+
+      <h2>Sharing chosen items</h2>
+
+      <p>
+        A share decides who; the sharing account's permission bits decide what. The files window's <RT·code>share</RT·code> buttons, and the command, do both at once:
+      </p>
+
+      <RT·code>
+        Account-Tree file share &lt;account&gt;:&lt;path&gt; ... &lt;account&gt; ...
+        Account-Tree file unshare &lt;account&gt;:&lt;path&gt; ...
+      </RT·code>
+
+      <p>
+        <RT·code>file share</RT·code> is the request <RT·code>file_share</RT·code>: the sharing account is shared with each account named, as <RT·code>share_with</RT·code> does, and then, in a process under the sharing account, <RT·code>Share·File.group__open</RT·code> opens each item to the group: a file is given group read, and group execute when its owner can execute it; a directory group read and search, and so is everything below it. Each directory from the home down to the item is given search alone, so a member passes through to the item without listing what else is there. A link is never followed, and its bits are not changed. An item outside the home, or reached through a link, is refused. <RT·code>file unshare</RT·code>, the request <RT·code>file_unshare</RT·code>, takes every group bit from each item and everything below it; the shares stay, and the directories above keep their search bit, which shows nothing.
+      </p>
+
+      <p>
+        Group permission is not per member: an item open to the group is readable by every account the sharing account shares with, and the report lists them. Per-member permission would need ACLs, and an ACL names a uid: each home is mounted with only its own account's uid mapped, so another account's uid cannot be written into an ACL there. An item meant for one account alone goes in an account made to share it with that one, as <RT·code>Thomas·incommon</RT·code> holds what every Thomas account reads.
+      </p>
+
+      <p>
+        Giving a directory search lets members reach whatever in it already has group permission, and a file made under the usual umask, 022, is readable by its group. So when <RT·code>group__open</RT·code> gives a directory search for the first time, the report names each entry of it, other than the way to the item, that already has a group permission. An account that shares keeps its other files from the group with a umask of 027 or 077, or by unsharing them.
       </p>
 
       <h1>Transfer</h1>
@@ -832,7 +864,7 @@
 
       <ul>
         <li><RT·code>Account-Tree</RT·code>: the person's program, run under the person's account. Its commands: <RT·code>window</RT·code> and <RT·code>list</RT·code>, given an account; <RT·code>resource</RT·code>; <RT·code>current</RT·code>; <RT·code>enter</RT·code>; <RT·code>account make child</RT·code> and <RT·code>account deallocate</RT·code>, the second asking for the account's full name to be typed unless <RT·code>confirmed</RT·code> is given; and <RT·code>share with</RT·code>, <RT·code>share remove</RT·code> and <RT·code>share list</RT·code>; and <RT·code>sound show</RT·code>, <RT·code>sound permit</RT·code>, <RT·code>sound connection</RT·code> and <RT·code>sound bus</RT·code>; and <RT·code>file list</RT·code>, <RT·code>file copy</RT·code>, <RT·code>file move</RT·code> and <RT·code>file open</RT·code>, each naming a file as <RT·code>&lt;account&gt;:&lt;path&gt;</RT·code>, the path from the account's home unless absolute; account names hold no colon. <RT·code>list</RT·code> and the window read the tree from the names of the system accounts in <RT·code>/etc/passwd</RT·code>, through <RT·code>AccountTree.py</RT·code>, which needs no privilege.</li>
-        <li><RT·code>Account-Tree_admin</RT·code>: the administrator's program, run under root. Its commands: <RT·code>system make</RT·code>, <RT·code>system show</RT·code>, <RT·code>system delete</RT·code> and <RT·code>system configure</RT·code>; <RT·code>storage make</RT·code>, <RT·code>storage show</RT·code> and <RT·code>storage delete</RT·code>, each given a storage's root; <RT·code>storage register</RT·code>, <RT·code>storage unregister</RT·code>, <RT·code>storage plug</RT·code> and <RT·code>storage unplug</RT·code>; <RT·code>account make</RT·code> and <RT·code>account deallocate</RT·code>; <RT·code>is-same-account</RT·code>, <RT·code>is-not-same-account</RT·code>, <RT·code>same-account show</RT·code> and <RT·code>same-account suggest</RT·code>; <RT·code>attach</RT·code> and <RT·code>detach</RT·code>; <RT·code>limit set</RT·code>; <RT·code>share record</RT·code>; and <RT·code>sound grant issue</RT·code>, <RT·code>sound grant revoke</RT·code> and <RT·code>sound grant show</RT·code>. Detaching is refused while a system account it would unmount has a session.</li>
+        <li><RT·code>Account-Tree_admin</RT·code>: the administrator's program, run under root. Its commands: <RT·code>system make</RT·code>, <RT·code>system show</RT·code>, <RT·code>system delete</RT·code> and <RT·code>system configure</RT·code>; <RT·code>storage make</RT·code>, <RT·code>storage show</RT·code> and <RT·code>storage delete</RT·code>, each given a storage's root; <RT·code>storage register</RT·code>, <RT·code>storage unregister</RT·code>, <RT·code>storage plug</RT·code> and <RT·code>storage unplug</RT·code>; <RT·code>account make</RT·code> and <RT·code>account deallocate</RT·code>; <RT·code>is-same-account</RT·code>, <RT·code>is-not-same-account</RT·code>, <RT·code>same-account show</RT·code> and <RT·code>same-account suggest</RT·code>; <RT·code>attach</RT·code> and <RT·code>detach</RT·code>; <RT·code>limit set</RT·code>; <RT·code>share record</RT·code>; <RT·code>workspace make</RT·code>; <RT·code>version</RT·code>; and <RT·code>sound grant issue</RT·code>, <RT·code>sound grant revoke</RT·code> and <RT·code>sound grant show</RT·code>. Detaching is refused while a system account it would unmount has a session.</li>
         <li><RT·code>Account-Tree_router</RT·code>: the sound router, run under each account by the user unit <RT·code>Account-Tree_router.service</RT·code>; see <RT·code>design_audio.html</RT·code>.</li>
         <li><RT·code>Account-Tree_install</RT·code> and <RT·code>Account-Tree_teardown</RT·code>: install and remove the programs, the gate and the modules.</li>
         <li>The request gate, <RT·code>Account_Tree__Gate·Request</RT·code>, built by <RT·code>Account_Tree__Gate.make</RT·code> from Man-In-Grey's gate library, with its guard and interpreter.</li>
@@ -863,17 +895,29 @@
       </RT·code>
 
       <p>
-        The window, <RT·code>Window.py</RT·code>, is drawn with GTK 4. Every change it makes is a request, through <RT·code>Request·Composer</RT·code>'s work functions, the ones the commands call, and the guard decides. A window runs under its own account and acts with that account's authority, whether it was opened from a shell of the account or from the window of an account above it: clicking a child account asks the gate, with <RT·code>window_open</RT·code>, to start the child's window under the child. So what a window offers is what its account can do, however many windows are on one desktop, and no window carries another account's authority. What an account does to another is done from above, in the parent's window, on the child's row. It shows the window account in panels: Account, Share and Request in the first row; Child account and Allocate in the second; and Sound across the third.
+        The window, <RT·code>Window.py</RT·code>, is drawn with GTK 4. Every change it makes is a request, through <RT·code>Request·Composer</RT·code>'s work functions, the ones the commands call, and the guard decides. A window runs under its own account and acts with that account's authority, whether it was opened from a shell of the account or from the window of an account above it: clicking a child account asks the gate, with <RT·code>window_open</RT·code>, to start the child's window under the child. So what a window offers is what its account can do, however many windows are on one desktop, and no window carries another account's authority. What an account does to another is done from above, in the parent's window, on the child's row.
+      </p>
+
+      <p>
+        The main window is small. A line names the window account, its place in the tree and its system uid. The Child panel has a button for each child account, in library order, which enters it in a new terminal; beside a child's name, the number of accounts below it, at every depth, when there are any, which are reached from that child's own window. The Open row opens each of the other panels in a window of its own, brought forward when it is open already. The last line shows the result of the last request, with the button opening the request log.
       </p>
 
       <ul>
-        <li><em>Account</em>: the name, the system uid, the place in the tree, and the home.</li>
-        <li><em>Request</em>: what each request did, the interpreter's lines, or, when it was refused, why, with the guard's and the gate's lines.</li>
-        <li><em>Child account</em>: a row for each child account: a button opening its window, its session state, read again every five seconds, <RT·code>enter</RT·code>, which opens a terminal, GNOME Console (<RT·code>kgx</RT·code>) when the system has it, else <RT·code>gnome-terminal</RT·code> or <RT·code>xterm</RT·code>, running <RT·code>Account-Tree enter</RT·code>, held open on the error when entering fails, and <RT·code>deallocate</RT·code>, which asks for the child's full name to be typed. Below the rows, making a child account, by its short name. The list is read again when an account is made or deallocated elsewhere.</li>
+        <li><em>Request log</em>: what each request did, the interpreter's lines, or, when it was refused, why, with the guard's and the gate's lines; the requests of the files window too.</li>
+        <li><em>Child account</em>: the home, then a row for each child account: a button opening its window, its session state, read again every five seconds, <RT·code>enter</RT·code>, which opens a terminal, GNOME Console (<RT·code>kgx</RT·code>) when the system has it, else <RT·code>gnome-terminal</RT·code> or <RT·code>xterm</RT·code>, running <RT·code>Account-Tree enter</RT·code>, held open on the error when entering fails, and <RT·code>deallocate</RT·code>, which asks for the child's full name to be typed. Below the rows, making a child account, by its short name. The list is read again when an account is made or deallocated elsewhere.</li>
         <li><em>Share</em>: the accounts the window account is shared with, from <RT·code>Share.list__member</RT·code>, each with a button ending the share, and an entry for sharing with another, its name relative to the window account or absolute.</li>
-        <li><em>Allocate</em>: a button for each group of the kinds of resource of <RT·code>ResourceKind.py</RT·code>, opening a window of the kinds in the group. A kind with an action, the name of the window's method that does it, is offered: a child account, and sound, which shows the Sound panel. The others are greyed out.</li>
+        <li><em>Make</em>: a button for each group of the kinds of resource of <RT·code>ResourceKind.py</RT·code>, opening a window of the kinds in the group. A kind with an action, the name of the window's method that does it, is offered: a child account, and sound, which opens the Sound window. The others are greyed out.</li>
         <li><em>Sound</em>: see Window in <RT·code>design_audio.html</RT·code>.</li>
+        <li><em>Files</em>: see Transfer, and Sharing chosen items. Its listings are in library order, and an item open to the group is marked <RT·code>shared</RT·code>.</li>
       </ul>
+
+      <p>
+        The window keeps what it remembers between openings in <RT·code>Account-Tree_window.sqlite3</RT·code>, in the top of its account's home, beside the dot files: the requests and their reports, the size of each of its windows, the windows open when the main one closed, which open again with it, and the files window's two sides and its choices, each in a table whose columns are its fields; see <RT·code>Window·State.py</RT·code>. The window runs under its account, so the account owns the file. A database that cannot be opened leaves the window working and remembering nothing, and the last line says why.
+      </p>
+
+      <p>
+        <em>Library order</em> puts names in one list, directories among the rest, by letter with case folded, and a capital before the small letter of the same letter but not before another: Apple, apple, Banana. <RT·code>file list</RT·code> prints in the same order.
+      </p>
 
       <p>
         Each window watches its tree's notice (see Router in <RT·code>design_audio.html</RT·code>): a change made anywhere in the tree, from another window, a command or the administrator, reaches every window of the tree, which reads its panels again. A connection table being edited and not yet saved keeps its text through that. A refused connection table stays in the panel as typed, to be corrected. A window opened before Account-Tree was installed again does not ask the gate in the old form: <RT·code>Request·Composer</RT·code> sees the request language on disk changed and refuses, saying to start the program again. <RT·code>Account-Tree window</RT·code> draws the window itself for the current account, asks <RT·code>window_open</RT·code> for an account below it, and refuses an account above it.
@@ -897,7 +941,9 @@
         <li><RT·code>Kernel.py</RT·code>: direct calls, made through ctypes: the idmapped mount through <RT·code>open_tree</RT·code>, <RT·code>mount_setattr</RT·code> and <RT·code>move_mount</RT·code>, unmounting, the mount table, the immutable flag, and login sessions through libsystemd.</li>
         <li><RT·code>Terminal.py</RT·code>: relaying a terminal to a session's master side.</li>
         <li><RT·code>SystemConfiguration.py</RT·code> and <RT·code>AccountsService.py</RT·code>: the systemd units and udev rules for plug and unplug, and which accounts the login screen offers.</li>
-        <li><RT·code>Window.py</RT·code> and <RT·code>ResourceKind.py</RT·code>: the resource window and the kinds of resource it shows.</li>
+        <li><RT·code>Window.py</RT·code>, <RT·code>Window·State.py</RT·code> and <RT·code>ResourceKind.py</RT·code>: the resource window, what it keeps between openings, and the kinds of resource it shows.</li>
+        <li><RT·code>Share·File.py</RT·code>: opening items of a home to its group, and closing them, under the sharing account.</li>
+        <li><RT·code>Version.py</RT·code>: the version, and the pass mark, the number of the last pass applied.</li>
         <li><RT·code>Common.py</RT·code>: the log and what the other modules share.</li>
       </ul>
 

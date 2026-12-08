@@ -19,7 +19,7 @@ The router is started by the user unit Account-Tree_router.service, which
 Account-Tree_admin system configure installs for every account. It reloads
 when its tree's notice is written after a change, /run/Account-Tree/notice/
 <login account>, and on SIGHUP, as systemctl --user reload sends.
-See developer/design_audio.html and Sound·Router.py.
+See document/design_audio.html and Sound·Router.py.
 """
 
 import importlib ,json ,os ,pwd ,sys

@@ -21,7 +21,7 @@ person's account, which the gate learns from the kernel as its real uid.
   sound_permit_issue  ask to issue a permit, or to revoke it
   sound_connection_set   ask to replace a connection table; with text None,
                       to put the default one back
-  sound_bus_set       ask to make or rename a bus
+  sound_bus_make      ask to make a bus
   sound_bus_remove    ask to remove a bus
   sound_route_show    ask what this account's router is to do
   list__done          what the interpreter reported doing, from a request's output
@@ -217,12 +217,22 @@ def sound_show(account_name):
 
 def sound_permit_issue(account_name ,permit ,is__issue):
   """
-  Ask to issue account_name the permit, as 1.gather or @output, or, with
-  is__issue False, to revoke it. Returns output. Raises RequestError.
+  Ask to issue account_name the permit, grant, its grant switch, or a bus
+  end, as 1.gather, or, with is__issue False, to revoke it. Returns output.
+  Raises RequestError.
   """
   if is__issue:
     return request(f"the request to issue {account_name} the permit {permit}" ,"sound_permit_issue" ,[account_name ,permit])[1]
   return request(f"the request to revoke the permit {permit} of {account_name}" ,"sound_permit_revoke" ,[account_name ,permit])[1]
+
+def sound_device_issue(device ,permit ,is__issue):
+  """
+  Ask to set the device's row, @output or @input: with permit grant its
+  switch, or put it on a bus end, as 1.broadcast; with is__issue False, the
+  reverse. Returns output. Raises RequestError.
+  """
+  operation = "sound_device_issue" if is__issue else "sound_device_revoke"
+  return request(f"the request to {'set' if is__issue else 'clear'} {permit} of {device}" ,operation ,[device ,permit])[1]
 
 def sound_connection_set(account_name ,text):
   """
@@ -233,13 +243,23 @@ def sound_connection_set(account_name ,text):
     return request(f"the request to reset the connection table of {account_name}" ,"sound_connection_reset" ,[account_name])[1]
   return request(f"the request to set the connection table of {account_name}" ,"sound_connection_set" ,[account_name ,text])[1]
 
-def sound_bus_set(bus__number ,bus__name):
-  "Ask to make or rename bus bus__number of this account's tree. Returns output. Raises RequestError."
-  return request(f"the request to set bus {bus__number}" ,"sound_bus_set" ,[bus__number ,bus__name])[1]
+def sound_bus_make(bus__number):
+  "Ask to make bus bus__number of this account's tree. Returns output. Raises RequestError."
+  return request(f"the request to make bus {bus__number}" ,"sound_bus_make" ,[bus__number])[1]
 
 def sound_bus_remove(bus__number):
   "Ask to remove bus bus__number of this account's tree. Returns output. Raises RequestError."
   return request(f"the request to remove bus {bus__number}" ,"sound_bus_remove" ,[bus__number])[1]
+
+def sound_bus_link(number__from ,number__to ,is__issue):
+  """
+  Ask to link the broadcast end of bus number__from to the gather end of bus
+  number__to, or, with is__issue False, to unlink them. Returns output.
+  Raises RequestError.
+  """
+  operation = "sound_bus_link" if is__issue else "sound_bus_unlink"
+  return request(f"the request to {'link' if is__issue else 'unlink'} bus {number__from} broadcast to bus {number__to} gather"
+                 ,operation ,[number__from ,number__to])[1]
 
 def sound_route_show():
   "Ask what this account's router is to do; the route value of Request·Language.py. Raises RequestError."
@@ -269,6 +289,19 @@ def file_copy(source_name ,list__path ,target_name ,path ,option=None):
   verb = "move" if value["is__move"] else "copy"
   return request(f"the request to {verb} from {source_name} to {target_name}" ,"file_copy"
                  ,[source_name ,list(list__path) ,target_name ,path ,value])[1]
+
+def file_share(account_name ,list__path ,list__member):
+  """
+  Ask to share account_name with each account of list__member and open the
+  items list__path of its home to its group. Returns output. Raises RequestError.
+  """
+  return request(f"the request to share items of {account_name}" ,"file_share"
+                 ,[account_name ,list(list__path) ,list(list__member)])[1]
+
+def file_unshare(account_name ,list__path):
+  "Ask to close the items list__path of account_name's home to its group. Returns output. Raises RequestError."
+  return request(f"the request to unshare items of {account_name}" ,"file_unshare"
+                 ,[account_name ,list(list__path)])[1]
 
 def file_open(account_name ,path ,display=None):
   "Ask to open a file of account_name under it, on this display. Returns output. Raises RequestError."
