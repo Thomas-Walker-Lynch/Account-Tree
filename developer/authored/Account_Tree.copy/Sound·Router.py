@@ -37,7 +37,10 @@ nodes Account-Tree makes.
     the links of each account's bus ends in force: its gather stream, or
     for the login account its gather node's monitor, into the bus's input;
     the bus's monitor into its broadcast stream, or the login account's
-    broadcast node
+    weight node, which gives the broadcast node the sum at the login
+    account's input weight
+    a weight node for each bus that other buses feed, summing them at the
+    bus's input weight
     the drain, a null node an account's gather stream is linked to while
     it is on no bus, so its FIFO is read and does not fill
     each device on a bus end: the bus's monitor to a sink's playback
@@ -70,12 +73,17 @@ import queue as queue_
 from pathlib import Path
 
 import Notice
+import Version
 
 PROP__MARK = "account_tree.stream"
 LIST__CHANNEL = ("FL" ,"FR")
 GASKET__GATHER = "Account-Tree.gasket.gather"         # an account's default output
 GASKET__BROADCAST = "Account-Tree.gasket.broadcast"   # an account's default input
 NODE__DRAIN = "Account-Tree.drain"
+# in the hub, before the login account's broadcast node: sums what it hears
+# from the buses at its input weight, as a source's own volume does not
+# reach what it gives
+NODE__OWN_WEIGHT = "Account-Tree.gasket.broadcast.weight"
 PRIORITY__GASKET = 3000    # above any device, so the gasket is the default where nothing chose
 CLASS__PLAYING = "Stream/Output/Audio"
 CLASS__CAPTURING = "Stream/Input/Audio"
@@ -90,6 +98,11 @@ SECOND__GONE_WAIT = 3.0    # the longest the router waits for pw-dump to report 
 SECOND__HELD_GRACE = 5.0   # how long a tunnel or node holder has to make its node before it is missed
 SECOND__GASKET_WAIT = 3.0  # how long a gasket node asked for has to appear before it is asked for again
 HELD_RESTART__MAX = 3      # how many times a tunnel or node holder whose node went is started again until the next reload
+FILEN__HEALTH = "health.json"      # the router's report of its awareness, in its runtime directory
+SECOND__PROBLEM_RELOAD = 20        # a problem that lasts this long has the router read its plan again and redo it
+SECOND__PROBLEM_RESTART = 60       # one that outlasts the reload by this long has the router start again, at most
+SECOND__RESTART_SPACING = 600      #   once in this long, kept across the start in ACCOUNT_TREE_ROUTER_RESTART
+SECOND__ENSURE = 30                # how often the hub's router has the routers not running started
 
 
 # --------------------------------------------------------------------------------
@@ -98,6 +111,10 @@ HELD_RESTART__MAX = 3      # how many times a tunnel or node holder whose node w
 def node__bus(number):
   "in the hub, the node of bus number"
   return f"Account-Tree.bus.{number}"
+
+def node__weight(number):
+  "in the hub, the node that sums the other buses' broadcasts into bus number, carrying its gather end's input weight"
+  return f"Account-Tree.bus.{number}.weight"
 
 def node__tunnel(account ,end):
   "in the hub, the stream of an account's FIFO for an end"
@@ -123,11 +140,12 @@ class Plan:
   each, and tunnel_node, the node name each makes; link, the pairs of ports
   to link, output then input, each written node.name:port.name; in the hub,
   device, each device on a bus end, as (device node name ,kind ,bus node
-  name), and volume, each producer's volume, as (percent ,is__mute), by
-  where it is set: ("node" ,node name) for a bus, an account's gather
-  stream or the login account's gather node, set on the node; ("device"
-  ,node name) for a source device, set through WirePlumber, as the desktop
-  sets a device's volume.
+  name), and volume, each volume, as (percent ,is__mute), by where it is
+  set: ("node" ,node name) for a bus, a weight node, an account's stream
+  in the hub or the gasket's gather node, set on the node; ("device"
+  ,node name) for a device, set through WirePlumber, as the desktop sets a
+  device's volume. Each producer's broadcast strength and each consumer's
+  input weight is such a volume.
   """
   def __init__(self):
     self.is__hub = False
@@ -236,6 +254,9 @@ def plan__of(route ,name):
   # each account's bus ends in force: what it gathers into the bus's input,
   # the bus's monitor to what it hears
   set__gathering = set()
+  plan.node[NODE__OWN_WEIGHT] = node__null(NODE__OWN_WEIGHT ,f"{name} input weight" ,"Audio/Bus" ,0
+                                           ," monitor.channel-volumes = true")
+  plan.link |= {(f"{NODE__OWN_WEIGHT}:monitor_{ch}" ,f"{GASKET__BROADCAST}:input_{ch}") for ch in LIST__CHANNEL}
   for c in route["list__connection"]:
     account ,number ,end = c["account"] ,c["bus__number"] ,c["end"]
     if number not in set__bus: continue
@@ -245,7 +266,7 @@ def plan__of(route ,name):
         out = f"{GASKET__GATHER}:monitor_{ch}" if is__own else f"{node__tunnel(account ,end)}:output_{ch}"
         plan.link.add((out ,f"{node__bus(number)}:input_{ch}"))
       else:
-        in_ = f"{GASKET__BROADCAST}:input_{ch}" if is__own else f"{node__tunnel(account ,end)}:input_{ch}"
+        in_ = f"{NODE__OWN_WEIGHT}:input_{ch}" if is__own else f"{node__tunnel(account ,end)}:input_{ch}"
         plan.link.add((f"{node__bus(number)}:monitor_{ch}" ,in_))
     if end == "gather" and not is__own:
       set__gathering.add(account)
@@ -256,31 +277,50 @@ def plan__of(route ,name):
     plan.node[NODE__DRAIN] = node__null(NODE__DRAIN ,"Account-Tree drain" ,"Audio/Bus" ,0)
     for account in list__drained:
       plan.link |= {(f"{node__tunnel(account ,'gather')}:output_{ch}" ,f"{NODE__DRAIN}:input_{ch}") for ch in LIST__CHANNEL}
-  # a bus's sum added to another bus: its monitor linked to the other's
-  # input; a link in a loop is not in the route
+  # a bus's sum added to another bus: its monitor linked into the other's
+  # weight node, which sums every bus that feeds it at the gather end's input
+  # weight, and whose monitor goes into the bus; a link in a loop is not in
+  # the route
+  set__weighted = set()
   for link in route.get("list__bus_link" ,[]):
     if link["from"] in set__bus and link["to"] in set__bus and link["from"] != link["to"]:
+      set__weighted.add(link["to"])
       for ch in LIST__CHANNEL:
-        plan.link.add((f"{node__bus(link['from'])}:monitor_{ch}" ,f"{node__bus(link['to'])}:input_{ch}"))
+        plan.link.add((f"{node__bus(link['from'])}:monitor_{ch}" ,f"{node__weight(link['to'])}:input_{ch}"))
+  for number in sorted(set__weighted):
+    plan.node[node__weight(number)] = node__null(node__weight(number) ,f"bus {number} input weight" ,"Audio/Bus" ,0
+                                                 ," monitor.channel-volumes = true")
+    for ch in LIST__CHANNEL:
+      plan.link.add((f"{node__weight(number)}:monitor_{ch}" ,f"{node__bus(number)}:input_{ch}"))
   # each device on a bus end: a sink hears the bus's monitor, a source
   # feeds the bus's input; the router links those on this system
   for device in route["list__device"]:
     if device["bus__number"] not in set__bus: continue
     kind = "sink" if device["end"] == "broadcast" else "source"
     plan.device.append((device["device"] ,kind ,node__bus(device["bus__number"])))
-  # each producer's volume, where it is set
-  set__fifo_gather = {f["account"] for f in route["list__fifo"] if f["end"] == "gather"}
+  # each producer's broadcast strength and each consumer's input weight,
+  # where it is set: a bus's strength on the bus, its weight on its weight
+  # node; a device's on the device; an account's strength on the gasket's
+  # gather node, or its gather stream in the hub, and its weight on the
+  # login account's weight node, or another's broadcast stream in the hub
+  set__fifo = {(f["account"] ,f["end"]) for f in route["list__fifo"]}
   for v in route.get("list__volume" ,[]):
     value = (min(v["volume__percent"] ,v["limit__percent"]) ,v["is__mute"])
-    if v["kind"] == "bus":
-      if int(v["name"]) in set__bus:
-        plan.volume[("node" ,node__bus(int(v["name"])))] = value
-    elif v["kind"] == "device":
+    kind = v["kind"]
+    if kind in ("bus" ,"bus_weight"):
+      number = int(v["name"])
+      if kind == "bus" and number in set__bus:
+        plan.volume[("node" ,node__bus(number))] = value
+      elif kind == "bus_weight" and number in set__weighted:
+        plan.volume[("node" ,node__weight(number))] = value
+    elif kind == "device":
       plan.volume[("device" ,v["name"])] = value
-    elif v["name"] == name:
-      plan.volume[("node" ,GASKET__GATHER)] = value
-    elif v["name"] in set__fifo_gather:
-      plan.volume[("node" ,node__tunnel(v["name"] ,"gather"))] = value
+    elif kind in ("account" ,"account_weight"):
+      end = "gather" if kind == "account" else "broadcast"
+      if v["name"] == name:
+        plan.volume[("node" ,GASKET__GATHER if end == "gather" else NODE__OWN_WEIGHT)] = value
+      elif (v["name"] ,end) in set__fifo:
+        plan.volume[("node" ,node__tunnel(v["name"] ,end))] = value
   return plan
 
 
@@ -390,6 +430,12 @@ class Router:
     self.volume__applied = {}      # a node's id -> the (percent ,is__mute) it was given
     self.count__link_fail = {}     # a pair of port ids -> how many times linking them failed
     self.count__unlink = {}
+    self.ensure = lambda: []        # in the hub, has the routers of the tree that are not running started
+    self.time__ensure = 0.0
+    self.time__problem = None       # when the problems now seen were first seen, or None with none
+    self.count__escalate = 0        # repairs past the usual made for the problems now seen
+    self.time__escalate = 0.0
+    self.state__said = None         # the health last said in the log, so a change is said once
     self.monitor = None
     runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
     self.dirpa__conf = Path(runtime) / "Account-Tree-router"
@@ -896,6 +942,126 @@ class Router:
         watch.read()
         self.event.put(("reload" ,None))
 
+  # ---- awareness
+
+  def list__problem(self):
+    """
+    The router's awareness of its account's sound: what differs between the
+    graph PipeWire shows and the plan the records give, each a sentence.
+    The router's usual work mends most of it as it comes; what stays is
+    repaired by steps in health__tend.
+    """
+    if not self.is__graph():
+      return ["PipeWire is not reached"]
+    map__node = {i: o["props"] for i ,o in self.graph.of_type(":Node")}
+    set__name = {p.get("node.name") for p in map__node.values()}
+    result = []
+    for name in self.plan.gasket:
+      if name not in set__name: result.append(f"the gasket node {name} is missing")
+    for name in self.plan.node:
+      if name not in set__name: result.append(f"the node {name} is missing")
+    now = time.monotonic()
+    for key in self.plan.tunnel:
+      running = self.process.get(key)
+      if running is None or running[0].poll() is not None:
+        result.append(f"the tunnel {key} is not running")
+      elif now - running[3] > SECOND__HELD_GRACE and self.plan.tunnel_node[key] not in set__name:
+        result.append(f"the tunnel {key} runs with no stream")
+    set__port = set(self.graph.port__name().values())
+    missing = sorted(l for l in self.plan.link - self.graph.link() if l[0] in set__port and l[1] in set__port)
+    if missing:
+      result.append(f"{len(missing)} planned links are not made, as {missing[0][0]} -> {missing[0][1]}")
+    if self.plan.gasket:
+      for kind ,gasket in (("sink" ,GASKET__GATHER) ,("source" ,GASKET__BROADCAST)):
+        chosen = self.default__name(KEY__DEFAULT[kind])
+        if gasket in set__name and chosen and chosen != gasket:
+          result.append(f"the default {kind} is {chosen}, not the gasket")
+    if self.plan.is__hub:
+      map__id = {p.get("node.name"): i for i ,p in map__node.items()}
+      set__node_link = {(o["info"].get("output-node-id") ,o["info"].get("input-node-id")) for _ ,o in self.graph.of_type(":Link")}
+      for device ,kind ,bus in self.plan.device:
+        d ,b = map__id.get(device) ,map__id.get(bus)
+        if d is None or b is None: continue
+        if (b ,d) not in set__node_link and (d ,b) not in set__node_link:
+          result.append(f"the device {device} is not linked to {bus}")
+      for out ,in_ in set__node_link:
+        for stream ,other in ((out ,in_) ,(in_ ,out)):
+          props ,props__other = map__node.get(stream) or {} ,map__node.get(other) or {}
+          if (props.get("media.class") in (CLASS__PLAYING ,CLASS__CAPTURING) and not is__marked(props)
+              and is__device(props__other) and self.count__move.get(stream ,0) >= MOVE__MAX):
+            program = props.get("application.process.binary") or props.get("application.name") or stream
+            result.append(f"{program} goes past the gasket, to the device {props__other.get('node.name')}")
+    return result
+
+  def health__tend(self):
+    """
+    Look at the account's sound as the records say it is to be, write the
+    report, and repair what stays wrong by steps: a problem the usual work
+    has not mended in 20 seconds has the router read its plan again and
+    redo it; one that outlasts that by a minute has the router start again,
+    at most once in ten minutes; past that it is reported and left. The
+    report, in the router's runtime directory, is what the Awareness window
+    shows, through the request gate; its time tells that the router runs.
+    """
+    list__problem = self.list__problem() if self.plan.gasket or self.plan.node or self.plan.tunnel else []
+    now = time.monotonic()
+    if not list__problem:
+      self.time__problem = None
+      self.count__escalate = 0
+      state = "ok"
+    else:
+      if self.time__problem is None: self.time__problem = now
+      age = now - self.time__problem
+      state = ("unreached" if list__problem == ["PipeWire is not reached"]
+               else "repairing" if age < SECOND__PROBLEM_RELOAD else "failing")
+      if state == "failing" and now - self.time__escalate >= SECOND__PROBLEM_RELOAD:
+        if self.count__escalate == 0:
+          self.count__escalate ,self.time__escalate = 1 ,now
+          self.log(f"awareness: {len(list__problem)} problems for {age:.0f} s, as {list__problem[0]}; reading the plan again")
+          self.reload()
+        elif self.count__escalate == 1 and age >= SECOND__PROBLEM_RELOAD + SECOND__PROBLEM_RESTART:
+          self.count__escalate ,self.time__escalate = 2 ,now
+          last = float(os.environ.get("ACCOUNT_TREE_ROUTER_RESTART" ,"0") or 0)
+          if time.time() - last >= SECOND__RESTART_SPACING:
+            self.log(f"awareness: {len(list__problem)} problems remain after the plan was read again; the router starts again")
+            self.restart__now(f"{time.time():.0f}")
+          else:
+            self.log("awareness: problems remain, and the router started again less than ten minutes ago;"
+                     " they are reported and left")
+    if state != self.state__said:
+      self.state__said = state
+      self.log(f"awareness: {state}" + (f": {'; '.join(list__problem[:3])}" if list__problem else ""))
+    self.health__write(state ,list__problem)
+
+  def health__write(self ,state ,list__problem):
+    "write the report in the router's runtime directory, whole or not at all"
+    try:
+      self.dirpa__conf.mkdir(mode=0o700 ,exist_ok=True)
+      fpa = self.dirpa__conf / FILEN__HEALTH
+      fpa__new = self.dirpa__conf / (FILEN__HEALTH + ".new")
+      fpa__new.write_text(json.dumps({"version": Version.VERSION ,"state": state ,"list__problem": list__problem[:20]})
+                          ,encoding="utf-8")
+      os.replace(fpa__new ,fpa)
+    except OSError as error:
+      self.log(f"could not write the awareness report: {error}")
+
+  def ensure__tend(self):
+    "in the hub, every half minute, have the routers of the tree that are not running started"
+    if not self.plan.is__hub or time.monotonic() - self.time__ensure < SECOND__ENSURE: return
+    self.time__ensure = time.monotonic()
+    list__started = self.ensure() or []
+    if list__started:
+      self.log(f"awareness: started the sound router of {', '.join(list__started)}, which was not running")
+
+  def restart__now(self ,mark=""):
+    "end what this router runs and run the program anew, in this process; mark is kept in the environment"
+    self.stop()
+    if self.monitor and self.monitor.poll() is None:
+      self.monitor.terminate()
+    if mark:
+      os.environ["ACCOUNT_TREE_ROUTER_RESTART"] = mark
+    os.execv(sys.executable ,[sys.executable] + sys.argv)
+
   def restart__if_updated(self):
     """
     When Account-Tree was installed again, end what this router runs and run
@@ -906,10 +1072,7 @@ class Router:
     if not self.is__updated():
       return
     self.log("Account-Tree was installed again; the router starts again with the new code")
-    self.stop()
-    if self.monitor and self.monitor.poll() is None:
-      self.monitor.terminate()
-    os.execv(sys.executable ,[sys.executable] + sys.argv)
+    self.restart__now()
 
   def reload(self):
     self.restart__if_updated()
@@ -943,17 +1106,20 @@ class Router:
     What the router does every few seconds, whatever else comes: start again
     with new code once Account-Tree is installed again; once PipeWire is
     reached, start again a tunnel or node holder that ended, and one whose
-    node went.
+    node went; look at its account's sound and report it, repairing what
+    stays wrong; in the hub, have the routers not running started.
     """
     self.time__tend = time.monotonic()
     self.restart__if_updated()
-    if not self.reachable__check(): return
-    dead = [k for k ,(p ,*_) in self.process.items() if p.poll() is not None]
-    dead__node = [n for n ,(p ,*_) in self.node_holder.items() if p.poll() is not None]
-    for k in dead + dead__node: self.log(f"{k} ended; starting it again")
-    if dead or dead__node:
-      self.node__apply(); self.tunnel__apply()
-    self.held__check()
+    if self.reachable__check():
+      dead = [k for k ,(p ,*_) in self.process.items() if p.poll() is not None]
+      dead__node = [n for n ,(p ,*_) in self.node_holder.items() if p.poll() is not None]
+      for k in dead + dead__node: self.log(f"{k} ended; starting it again")
+      if dead or dead__node:
+        self.node__apply(); self.tunnel__apply()
+      self.held__check()
+    self.health__tend()
+    self.ensure__tend()
 
   def run(self):
     signal.signal(signal.SIGHUP ,lambda *_: self.event.put(("reload" ,None)))

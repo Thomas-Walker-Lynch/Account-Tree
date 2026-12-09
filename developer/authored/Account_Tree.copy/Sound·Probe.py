@@ -12,9 +12,12 @@ What is looked at, in the account the probe runs under:
   version            Account-Tree's version, the account, and the versions
                      of PipeWire and WirePlumber
   router unit        whether Account-Tree_router.service is running and
-                     enabled, from the account's user manager
-  router journal     the router's last lines: each stream it routed, each
-                     link it made or removed, each error
+                     enabled, from the account's user manager, and the link
+                     that starts it with every account's user manager
+  awareness          the router's last report of whether the account's
+                     sound is as the records say, and how old it is
+  router journal     the router's last lines: each node, tunnel and link it
+                     made or removed, each repair, each error
   router plan        what the router runs for the route Man-In-Grey gives it:
                      the gasket, the nodes, the tunnels and the links
   FIFO               the account's two FIFOs to the hub
@@ -32,7 +35,7 @@ What is looked at, in the account the probe runs under:
 The probe changes nothing. It runs no request, so it needs no grant.
 """
 
-import json ,os ,pwd ,shutil ,subprocess
+import json ,os ,pwd ,shutil ,stat ,subprocess ,time
 from pathlib import Path
 
 from Version import VERSION
@@ -63,9 +66,31 @@ def section__version():
   return "\n".join([f"Account-Tree {VERSION}" ,f"account {account}, uid {os.getuid()}"
                     ,command__text(["pipewire" ,"--version"]) ,command__text(["wireplumber" ,"--version"])])
 
+FPA__UNIT_LINK = Path("/etc/systemd/user/default.target.wants") / UNIT__ROUTER
+
 def section__router_unit():
-  return command__text(["systemctl" ,"--user" ,"show" ,UNIT__ROUTER
+  """
+  The router unit's state, and the link that starts it with each account's
+  user manager, which Account-Tree_admin system configure makes.
+  """
+  text = command__text(["systemctl" ,"--user" ,"show" ,UNIT__ROUTER
                         ,"--property=ActiveState,SubState,UnitFileState,FragmentPath,ExecMainStartTimestamp,NRestarts,Result"])
+  try:
+    link = f"{FPA__UNIT_LINK} -> {os.readlink(FPA__UNIT_LINK)}"
+  except OSError as error:
+    link = f"{FPA__UNIT_LINK}: {error.strerror}"
+  return text + "\nlink: " + link
+
+def section__awareness():
+  "the router's last report of whether this account's sound is as the records say, and how old it is"
+  runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+  fpa = Path(runtime) / "Account-Tree-router" / "health.json"
+  try:
+    text = fpa.read_text(encoding="utf-8")
+    age = time.time() - fpa.stat().st_mtime
+  except OSError as error:
+    return f"({fpa}: {error.strerror}; the router has not reported)"
+  return f"written {age:.0f} s ago\n{text}"
 
 def section__router_journal():
   return command__text(["journalctl" ,"--user" ,"-u" ,UNIT__ROUTER ,"-n" ,str(JOURNAL__LINE) ,"--no-pager" ,"-o" ,"short-iso"])
@@ -76,27 +101,21 @@ def section__router_plan():
 
 def section__fifo():
   """
-  The FIFOs of each account's bus ends. The directory of them all is
-  root's, mode 0711: an account passes through it to its own by name, and
-  cannot list it, so then its own alone are listed, and the router plan
-  names the rest.
+  The account's two FIFOs to the hub, looked at by name: the directories
+  holding them are root's, mode 0711, which an account passes through and
+  cannot list. The login account has none of its own.
   """
-  if not DIRPA__BUS.is_dir():
-    return f"(no {DIRPA__BUS}: no FIFO is in force on this system)"
-  try:
-    list__dirpa = sorted(DIRPA__BUS.iterdir())
-    list__line = []
-  except OSError as error:
-    account = pwd.getpwuid(os.getuid()).pw_name
-    list__dirpa = [DIRPA__BUS / account]
-    list__line = [f"({DIRPA__BUS}: {error.strerror}; this account's own alone, by name)"]
-  for dirpa in list__dirpa:
+  account = pwd.getpwuid(os.getuid()).pw_name
+  list__line = []
+  for end in ("gather" ,"broadcast"):
+    fpa = DIRPA__BUS / account / end
     try:
-      list__entry = sorted(dirpa.iterdir())
+      status = fpa.stat()
+      kind = "a FIFO" if stat.S_ISFIFO(status.st_mode) else "not a FIFO"
+      list__line.append(f"{fpa}: {kind}, mode {stat.S_IMODE(status.st_mode):o}, owner uid {status.st_uid}")
     except OSError as error:
-      list__line.append(f"{dirpa.name}: {error.strerror}"); continue
-    list__line.append(f"{dirpa.name}: " + (", ".join(e.name for e in list__entry) or "none"))
-  return "\n".join(list__line) or "(none)"
+      list__line.append(f"{fpa}: {error.strerror}")
+  return "\n".join(list__line)
 
 def list__node_props():
   "the props of each node of this account's PipeWire, from pw-dump, as (id ,props), or an error text"
@@ -143,6 +162,7 @@ def list__section():
   return [
     ("version" ,section__version())
     ,("router unit" ,section__router_unit())
+    ,("awareness" ,section__awareness())
     ,("router journal" ,section__router_journal())
     ,("router plan" ,section__router_plan())
     ,("FIFO" ,section__fifo())

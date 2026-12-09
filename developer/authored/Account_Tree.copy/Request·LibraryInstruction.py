@@ -409,6 +409,18 @@ class LibraryInstruction:
     if not Sound.bus__volume_set(self._asking.pw_name ,bus__number ,volume__percent ,limit__percent ,is__mute ,log ,False):
       raise log.failure(f"setting the volume of bus {bus__number}")
 
+  def sound_bus_weight_set(self ,bus__number ,volume__percent ,limit__percent ,is__mute):
+    log = LogInterpreter(self._log)
+    if not Sound.bus__volume_set(self._asking.pw_name ,bus__number ,volume__percent ,limit__percent ,is__mute ,log ,False
+                                 ,is__weight=True):
+      raise log.failure(f"setting the input weight of bus {bus__number}")
+
+  def sound_account_weight_set(self ,account_name ,volume__percent ,limit__percent ,is__mute):
+    log = LogInterpreter(self._log)
+    if not Sound.account__volume_set(self._asking.pw_name ,account_name ,volume__percent ,limit__percent ,is__mute ,log ,False
+                                     ,is__weight=True):
+      raise log.failure(f"setting the input weight of {account_name}")
+
   def sound_account_volume_set(self ,account_name ,volume__percent ,limit__percent ,is__mute):
     log = LogInterpreter(self._log)
     if not Sound.account__volume_set(self._asking.pw_name ,account_name ,volume__percent ,limit__percent ,is__mute ,log ,False):
@@ -448,6 +460,25 @@ class LibraryInstruction:
     log = LogInterpreter(self._log)
     if not Sound.bus__link(self._asking.pw_name ,bus__number__from ,bus__number__to ,False ,log ,False):
       raise log.failure(f"unlinking bus {bus__number__from} from bus {bus__number__to}")
+
+  def sound_health_show(self ,account_name ,list__sound_health):
+    log = LogInterpreter(self._log)
+    value = Sound.health__of_named(self._asking.pw_name ,account_name ,log)
+    if value is None:
+      raise log.failure(f"showing the health of the sound of {account_name}")
+    list__sound_health.append(value)
+
+  def sound_router_ensure(self ,list__account_name):
+    log = LogInterpreter(self._log)
+    value = Sound.router__ensure(self._asking.pw_name ,log)
+    if value is None:
+      raise log.failure("starting the routers not running")
+    list__account_name.append(value)
+
+  def sound_router_start(self ,account_name):
+    log = LogInterpreter(self._log)
+    if not Sound.router__start_named(self._asking.pw_name ,account_name ,log):
+      raise log.failure(f"starting the sound router of {account_name}")
 
   def sound_route_show(self ,route):
     log = LogInterpreter(self._log)

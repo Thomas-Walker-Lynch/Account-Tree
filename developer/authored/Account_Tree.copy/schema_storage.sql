@@ -298,8 +298,33 @@ CREATE TABLE IF NOT EXISTS sound_account_volume (
   made             TEXT NOT NULL
 );
 
--- The volume of a source device, an input, set on the device itself, in
--- percent, its limit, and whether it is muted.
+-- The input weight of a bus's gather end: the volume of what other buses'
+-- broadcasts give it, through the links between buses, in percent, its limit,
+-- and whether it is muted. A bus with no row is at 100, limit 100, not muted.
+CREATE TABLE IF NOT EXISTS sound_bus_weight (
+  login__database_uid  INTEGER NOT NULL,
+  bus__number          INTEGER NOT NULL,
+  volume__percent      INTEGER NOT NULL,
+  limit__percent       INTEGER NOT NULL,
+  is__mute             INTEGER NOT NULL,
+  made                 TEXT NOT NULL,
+  PRIMARY KEY (login__database_uid ,bus__number)
+);
+
+-- The input weight of an account: the volume of what its programs hear from
+-- the buses, in percent, its limit, and whether it is muted; an account with
+-- no row is at 100, limit 100, not muted. Set by the account or one above it.
+CREATE TABLE IF NOT EXISTS sound_account_weight (
+  database_uid     INTEGER PRIMARY KEY,
+  volume__percent  INTEGER NOT NULL,
+  limit__percent   INTEGER NOT NULL,
+  is__mute         INTEGER NOT NULL,
+  made             TEXT NOT NULL
+);
+
+-- The volume of a device, set on the device itself, in percent, its limit,
+-- and whether it is muted: a source's broadcast strength, a sink's input
+-- weight, as a device is one or the other.
 CREATE TABLE IF NOT EXISTS sound_device_row_volume (
   login__database_uid  INTEGER NOT NULL,
   node_name            TEXT NOT NULL,

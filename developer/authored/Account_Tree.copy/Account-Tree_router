@@ -49,6 +49,28 @@ def report(list__device):
   "report the hub's devices to the records; raises RequestError"
   composer.sound_device_report(list__device)
 
+ENSURE__SAID = [""]   # the failure to start a router last said in the log
+
+def ensure():
+  """
+  In the hub: have the request gate start each router of the tree that is
+  not running while its account is in use. Returns the names started; a
+  refusal is logged, and the next half minute asks again.
+  """
+  # whatever fails here, the hub's router keeps running: it is what carries
+  # the tree's sound
+  try:
+    list__started ,output = composer.sound_router_ensure()
+    # a start that fails is said once, until what fails changes
+    text = "; ".join(line.strip() for line in (output or "").splitlines() if "error" in line.lower())
+    if text and text != ENSURE__SAID[0]:
+      log(f"starting a router not running: {text}")
+    ENSURE__SAID[0] = text
+    return list__started
+  except Exception as error:
+    log(f"could not have the routers not running started: {error}")
+    return []
+
 DIRPA__HERE = os.path.dirname(os.path.realpath(__file__))
 
 def stamp__install():
@@ -86,7 +108,9 @@ def CLI(argv=None):
     route = fetch()
     if route is None: return 1
     print(router.plan__of(route ,name).text()); return 0
-  router.Router(name ,fetch ,log ,is__updated ,report).run()
+  r = router.Router(name ,fetch ,log ,is__updated ,report)
+  r.ensure = ensure
+  r.run()
   return 0
 
 if __name__ == "__main__":

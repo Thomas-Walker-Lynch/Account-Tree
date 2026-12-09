@@ -260,13 +260,23 @@ def sound_bus_volume_set(bus__number ,volume__percent ,limit__percent ,is__mute)
   return request(f"the request to set the volume of bus {bus__number}" ,"sound_bus_volume_set"
                  ,[bus__number ,volume__percent ,limit__percent ,is__mute])[1]
 
+def sound_bus_weight_set(bus__number ,volume__percent ,limit__percent ,is__mute):
+  "Ask to set the input weight of bus bus__number's gather end. Returns output. Raises RequestError."
+  return request(f"the request to set the input weight of bus {bus__number}" ,"sound_bus_weight_set"
+                 ,[bus__number ,volume__percent ,limit__percent ,is__mute])[1]
+
+def sound_account_weight_set(account_name ,volume__percent ,limit__percent ,is__mute):
+  "Ask to set the input weight of account_name, the volume of what its programs hear. Returns output. Raises RequestError."
+  return request(f"the request to set the input weight of {account_name}" ,"sound_account_weight_set"
+                 ,[account_name ,volume__percent ,limit__percent ,is__mute])[1]
+
 def sound_account_volume_set(account_name ,volume__percent ,limit__percent ,is__mute):
   "Ask to set the volume of what account_name's programs produce. Returns output. Raises RequestError."
   return request(f"the request to set the volume of {account_name}" ,"sound_account_volume_set"
                  ,[account_name ,volume__percent ,limit__percent ,is__mute])[1]
 
 def sound_device_volume_set(device ,volume__percent ,limit__percent ,is__mute):
-  "Ask to set the volume of a source device. Returns output. Raises RequestError."
+  "Ask to set the volume of a device: a source's broadcast strength, a sink's input weight. Returns output. Raises RequestError."
   return request(f"the request to set the volume of {device}" ,"sound_device_volume_set"
                  ,[device ,volume__percent ,limit__percent ,is__mute])[1]
 
@@ -295,6 +305,22 @@ def sound_bus_link(number__from ,number__to ,is__issue):
   operation = "sound_bus_link" if is__issue else "sound_bus_unlink"
   return request(f"the request to {'link' if is__issue else 'unlink'} bus {number__from} broadcast to bus {number__to} gather"
                  ,operation ,[number__from ,number__to])[1]
+
+def sound_health_show(account_name):
+  "Ask for the health of account_name's sound and of each account below it. Returns the list. Raises RequestError."
+  return request(f"the request to show the health of the sound of {account_name}" ,"sound_health_show" ,[account_name] ,"list__sound_health")[0]
+
+def sound_router_ensure():
+  """
+  Ask, for the login account, to start each router of its tree that is not
+  running. Returns (the names started ,output), where output says why one
+  could not be. Raises RequestError.
+  """
+  return request("the request to start the routers not running" ,"sound_router_ensure" ,[] ,"list__account_name")
+
+def sound_router_start(account_name):
+  "Ask to start the sound router of account_name. Returns output. Raises RequestError."
+  return request(f"the request to start the sound router of {account_name}" ,"sound_router_start" ,[account_name])[1]
 
 def sound_route_show():
   "Ask what this account's router is to do; the route value of Request·Language.py. Raises RequestError."

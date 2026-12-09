@@ -54,15 +54,16 @@ the definition in Request·Language.py. They are LIST__CHECK:
                  sound_device_label_set  the login account names a device row
                  sound_device_report  the asking account is a login account
                  sound_account_volume_set  the account is the asking account
-                                      or below it
-                 sound_device_volume_set   the login account sets a source
-                                      device's volume
+                 sound_account_weight_set  or below it
+                 sound_device_volume_set   the login account sets a device's
+                                      volume
                  sound_bus_add        the asking account is the tree's login
                  sound_bus_remove     account, and a bus named is the tree's;
                  sound_bus_enable     a volume and its limit are from 0 to
                  sound_bus_disable    200 percent; a link joins two buses of
                  sound_bus_renumber   the tree
                  sound_bus_volume_set
+                 sound_bus_weight_set
                  sound_bus_link
                  sound_bus_unlink
                  sound_route_show     the asking account is in a tree
@@ -193,8 +194,8 @@ def check_language(list__instruction_view ,data ,constraint ,gate_invoking_accou
       list__problem.append(at + "an account is given twice")
     if account_name in list__member:
       list__problem.append(at + f"{account_name} is given as sharing with itself")
-  elif view.operation in ("sound_show" ,"sound_permit_issue" ,"sound_permit_revoke"
-                          ,"sound_own_on" ,"sound_own_off" ,"sound_account_volume_set"):
+  elif view.operation in ("sound_show" ,"sound_health_show" ,"sound_router_start" ,"sound_permit_issue" ,"sound_permit_revoke"
+                          ,"sound_own_on" ,"sound_own_off" ,"sound_account_volume_set" ,"sound_account_weight_set"):
     at = f"@{view.index} {view.operation}: "
     value = literal(view)
     problem = valid_name(value[0])
@@ -279,14 +280,14 @@ def check_language(list__instruction_view ,data ,constraint ,gate_invoking_accou
   elif view.operation == "sound_device_report":
     at = f"@{view.index} {view.operation}: "
     list__problem += [at + clean(p) for p in Sound.device_report__problem(literal(view)[0])]
-  elif view.operation in ("sound_account_volume_set" ,"sound_device_volume_set"):
+  elif view.operation in ("sound_account_volume_set" ,"sound_account_weight_set" ,"sound_device_volume_set"):
     at = f"@{view.index} {view.operation}: "
     name ,volume ,limit ,_ = literal(view)
     if view.operation == "sound_device_volume_set":
       problem = Sound.device_text__problem(name ,"node name")
       if problem: list__problem.append(at + clean(problem))
     list__problem += [at + p for p in Sound.volume__problem(volume ,limit)]
-  elif view.operation == "sound_bus_volume_set":
+  elif view.operation in ("sound_bus_volume_set" ,"sound_bus_weight_set"):
     at = f"@{view.index} {view.operation}: "
     number ,volume ,limit ,_ = literal(view)
     if not 0 < number <= Sound.BUS_NUMBER__MAX:
@@ -394,9 +395,11 @@ def sound__problem(system_db ,asking ,operation ,value):
       return [f"{asking} is in no tree whose login account is on its storage"]
     if operation == "sound_route_show":
       return []
+    if operation == "sound_router_ensure":
+      return [] if Sound.is__login(account__asking) else [f"{asking} is not a login account, so it starts no other router"]
     if operation == "sound_bus_add":
       return Sound.bus__problem(storage_db ,account__asking ,value[0] or None)
-    if operation in ("sound_bus_enable" ,"sound_bus_disable" ,"sound_bus_volume_set"):
+    if operation in ("sound_bus_enable" ,"sound_bus_disable" ,"sound_bus_volume_set" ,"sound_bus_weight_set"):
       return Sound.bus__problem(storage_db ,account__asking ,value[0])
     if operation == "sound_bus_renumber":
       return Sound.bus__problem(storage_db ,account__asking)
@@ -423,13 +426,13 @@ def sound__problem(system_db ,asking ,operation ,value):
         return found
       row = record.system_map__in_use(system_db ,name)
       account = storage_db.execute("SELECT * FROM account WHERE database_uid = ?" ,(row["database_uid"],)).fetchone()
-    if operation == "sound_show":
+    if operation in ("sound_show" ,"sound_health_show" ,"sound_router_start"):
       return []
     if operation in ("sound_permit_issue" ,"sound_permit_revoke"):
       return Sound.permit_issue__problem(storage_db ,account__asking ,account ,value[1])
     if operation in ("sound_own_on" ,"sound_own_off"):
       return Sound.own_set__problem(storage_db ,account__asking ,account ,value[1])
-    if operation == "sound_account_volume_set":
+    if operation in ("sound_account_volume_set" ,"sound_account_weight_set"):
       return Sound.account_volume__problem(storage_db ,account__asking ,account ,value[1] ,value[2])
     return [f"{operation} is not a sound request the guard knows"]
   finally:

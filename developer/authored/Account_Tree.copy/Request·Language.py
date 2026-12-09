@@ -74,16 +74,19 @@ who asked and what the account tree allows. A journal holds one request.
   sound_bus_renumber()
                        number the buses 1, 2, 3 from left to right
   sound_bus_volume_set(bus__number ,volume__percent ,volume__percent ,is__mute)
-                       set a bus's broadcast volume, its limit, and whether it
-                       is muted
+  sound_bus_weight_set(bus__number ,volume__percent ,volume__percent ,is__mute)
+                       set a bus's broadcast strength, or the input weight of
+                       its gather end, its limit, and whether it is muted
   sound_account_volume_set(account_name ,volume__percent ,volume__percent ,is__mute)
-                       set the volume of what account_name's programs produce,
-                       its limit, and whether it is muted; account_name is the
-                       asking account or below it
+  sound_account_weight_set(account_name ,volume__percent ,volume__percent ,is__mute)
+                       set account_name's broadcast strength, the volume of
+                       what its programs produce, or its input weight, the
+                       volume of what they hear, its limit, and whether it is
+                       muted; account_name is the asking account or below it
   sound_device_volume_set(device ,volume__percent ,volume__percent ,is__mute)
-                       set the volume of a source device, an input, of the
-                       asking account's tree, the asking account being its login
-                       account
+                       set the volume of a device of the asking account's
+                       tree, the asking account being its login account: a
+                       source's broadcast strength, a sink's input weight
   sound_device_delete(device)
                        delete a device row, of a device not on this system
   sound_device_label_set(device ,label)
@@ -104,6 +107,17 @@ who asked and what the account tree allows. A journal holds one request.
                        the login account, every FIFO of the tree, each
                        account's bus ends in force, the devices in force, the
                        links between buses and the volumes
+  sound_health_show(account_name ,>list__sound_health)
+                       the health of account_name's sound and of each account
+                       below it: each router's report of whether its account's
+                       sound is as the records say, or that it is not running
+  sound_router_ensure(>list__account_name)
+                       for the login account: start the sound router of each
+                       account of its tree in use whose router does not report;
+                       answered with those started
+  sound_router_start(account_name)
+                       start the sound router of account_name, the asking
+                       account or one below it, while it is in use
   file_list(account_name ,file_path ,>file_listing)
                        the entries of a directory of account_name, the asking
                        account or one below it, read under account_name; a
@@ -147,6 +161,7 @@ DEFINITION = {
     ,["is__mute" ,"boolean"]
     ,["sound_bus" ,["dictionary" ,["number" ,"integer"] ,["is__off" ,"boolean"] ,["volume__percent" ,"integer"]
                     ,["limit__percent" ,"integer"] ,["is__mute" ,"boolean"]
+                    ,["weight__percent" ,"integer"] ,["weight_limit__percent" ,"integer"] ,["is__weight_mute" ,"boolean"]
                     ,["list__gather" ,["list" ,"text"]] ,["list__broadcast" ,["list" ,"text"]]]]
     ,["device_report" ,["dictionary" ,["node_name" ,"text"] ,["kind" ,"text"] ,["description" ,"text"]
                         ,["is__default" ,"boolean"]]]
@@ -157,6 +172,7 @@ DEFINITION = {
     ,["sound_row" ,["dictionary" ,["name" ,"text"] ,["kind" ,"text"] ,["description" ,"text"] ,["description__device" ,"text"]
                     ,["is__present" ,"boolean"]
                     ,["volume__percent" ,"integer"] ,["limit__percent" ,"integer"] ,["is__mute" ,"boolean"]
+                    ,["weight__percent" ,"integer"] ,["weight_limit__percent" ,"integer"] ,["is__weight_mute" ,"boolean"]
                     ,["list__mark" ,["list" ,"sound_mark"]]]]
     ,["sound_bus_link" ,["dictionary" ,["from" ,"integer"] ,["to" ,"integer"] ,["is__cycle" ,"boolean"]]]
     ,["sound_master" ,["dictionary" ,["end" ,"text"] ,["is__reached" ,"boolean"] ,["is__on" ,"boolean"]]]
@@ -174,6 +190,9 @@ DEFINITION = {
                 ,["list__volume" ,["list" ,"route_volume"]]
                 ,["list__connection" ,["list" ,"route_connection"]] ,["list__fifo" ,["list" ,"route_fifo"]]
                 ,["list__device" ,["list" ,"route_device"]] ,["list__bus_link" ,["list" ,"route_bus_link"]]]]
+    ,["sound_health" ,["dictionary" ,["account" ,"text"] ,["state" ,"text"] ,["version" ,"text"]
+                       ,["age__second" ,"integer"] ,["list__problem" ,["list" ,"text"]]]]
+    ,["list__sound_health" ,["list" ,"sound_health"]]
     ,["file_path" ,"text"]
     ,["list__file_path" ,["list" ,"text"]]
     ,["file_option" ,["dictionary" ,["exist" ,"text"] ,["merge" ,"text"] ,["is__move" ,"boolean"]
@@ -201,6 +220,8 @@ DEFINITION = {
     ,["format__sound_device_report" ,["in" ,"list__device_report"]]
     ,["format__sound_bus_link" ,["in" ,"bus__number"] ,["in" ,"bus__number"]]
     ,["format__sound_route_show" ,["out" ,"route"]]
+    ,["format__sound_health_show" ,["in" ,"account_name"] ,["out" ,"list__sound_health"]]
+    ,["format__sound_router_ensure" ,["out" ,"list__account_name"]]
     ,["format__file_list" ,["in" ,"account_name"] ,["in" ,"file_path"] ,["out" ,"file_listing"]]
     ,["format__file_copy" ,["in" ,"account_name"] ,["in" ,"list__file_path"] ,["in" ,"account_name"] ,["in" ,"file_path"]
       ,["in" ,"file_option"]]
@@ -208,7 +229,7 @@ DEFINITION = {
     ,["format__file_share" ,["in" ,"account_name"] ,["in" ,"list__file_path"] ,["in" ,"list__account_name"]]
     ,["format__file_unshare" ,["in" ,"account_name"] ,["in" ,"list__file_path"]]
   ]
-  ,"list__result": ["session" ,"made" ,"sound" ,"route" ,"file_listing"]
+  ,"list__result": ["session" ,"made" ,"sound" ,"route" ,"file_listing" ,"list__sound_health" ,"list__account_name"]
   ,"map__instruction": {
     "enter": "format__enter"
     ,"window_open": "format__window_open"
@@ -228,15 +249,20 @@ DEFINITION = {
     ,"sound_bus_disable": "format__sound_bus"
     ,"sound_bus_renumber": "format__sound_bus_renumber"
     ,"sound_bus_volume_set": "format__sound_bus_volume"
+    ,"sound_bus_weight_set": "format__sound_bus_volume"
     ,"sound_device_delete": "format__sound_device_delete"
     ,"sound_device_label_set": "format__sound_device_label"
     ,"sound_account_volume_set": "format__sound_account_volume"
+    ,"sound_account_weight_set": "format__sound_account_volume"
     ,"sound_device_volume_set": "format__sound_device_volume"
     ,"sound_device_report": "format__sound_device_report"
     ,"sound_bus_remove": "format__sound_bus"
     ,"sound_bus_link": "format__sound_bus_link"
     ,"sound_bus_unlink": "format__sound_bus_link"
     ,"sound_route_show": "format__sound_route_show"
+    ,"sound_health_show": "format__sound_health_show"
+    ,"sound_router_ensure": "format__sound_router_ensure"
+    ,"sound_router_start": "format__account"
     ,"file_list": "format__file_list"
     ,"file_copy": "format__file_copy"
     ,"file_open": "format__file_open"

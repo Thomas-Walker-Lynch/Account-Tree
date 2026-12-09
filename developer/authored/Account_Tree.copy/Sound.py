@@ -90,7 +90,7 @@ Access functions return what they find:
   list__grant        the grants the system has issued
 """
 
-import json ,os ,re ,sqlite3 ,subprocess
+import json ,os ,pwd ,re ,sqlite3 ,stat ,subprocess ,time
 from pathlib import Path
 
 import Database
@@ -243,14 +243,14 @@ def is__configured(storage_db ,login):
 # buses
 
 def bus__default(number):
-  return {"number": number ,"is__off": False ,"volume__percent": VOLUME__PERCENT__DEFAULT
-          ,"limit__percent": LIMIT__PERCENT__DEFAULT ,"is__mute": False}
+  return {"number": number ,"is__off": False ,**volume__default() ,**weight__of(None)}
 
 def list__bus(storage_db ,login):
   """
   The buses of login's tree, in their order in the matrices, as
-  dictionaries of number, is__off, volume__percent, limit__percent and
-  is__mute; the default buses when sound is not configured for the tree
+  dictionaries of number, is__off, its broadcast strength, volume__percent,
+  limit__percent and is__mute, and its gather end's input weight,
+  weight__percent, weight_limit__percent and is__weight_mute; the default buses when sound is not configured for the tree
   yet, as setting its first switch or permit makes them.
   """
   if not is__configured(storage_db ,login):
@@ -258,16 +258,20 @@ def list__bus(storage_db ,login):
   result = []
   for r in rows(storage_db ,"""
       SELECT b.bus__number ,o.bus__number IS NOT NULL AS is__off ,v.volume__percent ,v.limit__percent ,v.is__mute
+        ,w.volume__percent AS w_volume ,w.limit__percent AS w_limit ,w.is__mute AS w_mute
       FROM sound_bus b
       LEFT JOIN sound_bus_position p ON p.login__database_uid = b.login__database_uid AND p.bus__number = b.bus__number
       LEFT JOIN sound_bus_off o ON o.login__database_uid = b.login__database_uid AND o.bus__number = b.bus__number
       LEFT JOIN sound_bus_volume v ON v.login__database_uid = b.login__database_uid AND v.bus__number = b.bus__number
+      LEFT JOIN sound_bus_weight w ON w.login__database_uid = b.login__database_uid AND w.bus__number = b.bus__number
       WHERE b.login__database_uid = ?
       ORDER BY p.position IS NULL ,p.position ,b.bus__number""" ,(login["database_uid"],)):
     bus = bus__default(r["bus__number"])
     bus["is__off"] = bool(r["is__off"])
     if r["volume__percent"] is not None:
       bus.update(volume__percent=r["volume__percent"] ,limit__percent=r["limit__percent"] ,is__mute=bool(r["is__mute"]))
+    if r["w_volume"] is not None:
+      bus.update(weight__of({"volume__percent": r["w_volume"] ,"limit__percent": r["w_limit"] ,"is__mute": r["w_mute"]}))
     result.append(bus)
   return result
 
@@ -297,8 +301,17 @@ def volume__of(r):
   if r is None: return volume__default()
   return {"volume__percent": r["volume__percent"] ,"limit__percent": r["limit__percent"] ,"is__mute": bool(r["is__mute"])}
 
+def weight__of(r):
+  "an input weight, from a row of a weight table, or the default for None, as the fields a row or a bus shows it by"
+  v = volume__of(r)
+  return {"weight__percent": v["volume__percent"] ,"weight_limit__percent": v["limit__percent"] ,"is__weight_mute": v["is__mute"]}
+
 def account__volume(storage_db ,account):
   return volume__of(row(storage_db ,"SELECT * FROM sound_account_volume WHERE database_uid = ?" ,(account["database_uid"],)))
+
+def account__weight(storage_db ,account):
+  "account's input weight, as volume__of gives it"
+  return volume__of(row(storage_db ,"SELECT * FROM sound_account_weight WHERE database_uid = ?" ,(account["database_uid"],)))
 
 def device_row__volume(storage_db ,login ,node_name):
   return volume__of(row(storage_db ,"SELECT * FROM sound_device_row_volume WHERE login__database_uid = ? AND node_name = ?"
@@ -471,15 +484,38 @@ def permit_issue__problem(storage_db ,asking ,account ,permit):
 
 # ---- devices, rows of every window's matrices
 
+def device__name_short(node_name ,kind ,description):
+  """
+  A short name for a device, from its description and node name: its
+  model, how it is connected, and for a headset whether it is the headset
+  or its microphone, as H390 USB headset, H390 USB microphone, EV3240X HDMI.
+  The model is the name in brackets at the description's end, which ALSA
+  gives a display's, or else its first word with a letter and a digit; with
+  neither, the description itself.
+  """
+  found = re.search(r"\[([^\]]+)\]\s*$" ,description)
+  model = found.group(1).strip() if found else next(
+    (w for w in re.split(r"[\s/()]+" ,description) if re.search(r"[A-Za-z]" ,w) and re.search(r"[0-9]" ,w)) ,None)
+  if not model:
+    return description
+  name = node_name.lower()
+  how = "USB" if ".usb-" in name else "HDMI" if "hdmi" in name else "Bluetooth" if name.startswith("bluez") else ""
+  if "headset" in description.lower():
+    what = "headset" if kind == "sink" else "microphone"
+  else:
+    what = "microphone" if kind == "source" else ""
+  return " ".join(w for w in (model ,how ,what) if w)
+
 def list__device_row(storage_db ,login):
   """
   The device rows of login's tree, collected from every system its storage
   was plugged into: dictionaries of node_name, kind, description and
   description__device, by description. The description is the person's name
-  for the device when it has one, else the description its device gives,
-  which description__device holds.
+  for the device when it has one, else a short name made from the
+  description its device gives, which description__device holds.
   """
-  result = [{"node_name": r["node_name"] ,"kind": r["kind"] ,"description": r["label"] or r["description"]
+  result = [{"node_name": r["node_name"] ,"kind": r["kind"]
+             ,"description": r["label"] or device__name_short(r["node_name"] ,r["kind"] ,r["description"])
              ,"description__device": r["description"]}
             for r in rows(storage_db ,"SELECT d.node_name ,d.kind ,d.description ,l.label FROM sound_device_row AS d"
                           " LEFT JOIN sound_device_row_label AS l ON l.login__database_uid = d.login__database_uid"
@@ -703,11 +739,12 @@ def sound__show(system_db ,storage_db ,account):
                if permit.endswith(DEVICE__KIND_END[d["kind"]]) and device_row__holds(storage_db ,login ,d ,permit)])
   def row__account(a):
     return {"name": system_name__of(system_db ,database_uuid ,a) ,"kind": "account" ,"description": "" ,"description__device": ""
-            ,"is__present": True ,**account__volume(storage_db ,a)
+            ,"is__present": True ,**account__volume(storage_db ,a) ,**weight__of(account__weight(storage_db ,a))
             ,"list__mark": [{"permit": p ,"mark": mark__of(system_db ,storage_db ,a ,p ,login_name)} for p in list__permit_]}
   def row__device(d):
     return {"name": d["node_name"] ,"kind": "device" ,"description": d["description"] ,"description__device": d["description__device"]
             ,"is__present": d["node_name"] in set__present_ ,**device_row__volume(storage_db ,login ,d["node_name"])
+            ,**weight__of(device_row__volume(storage_db ,login ,d["node_name"]))
             ,"list__mark": [{"permit": p ,"mark": device_row__mark(system_db ,storage_db ,login ,d ,p ,login_name ,set__present_)}
                             for p in list__permit_]}
   list__link_ = list__bus_link(storage_db ,login)
@@ -812,18 +849,23 @@ def route__show(system_db ,storage_db ,account):
                          if (a ,b) not in set__cycle_ and bus__find(list__bus_ ,str(a)) and bus__find(list__bus_ ,str(b))]
     # the hub sets the volume of each producer: each bus's broadcast, each
     # source device, each account's sound as it reaches the hub
+    # and each consumer's input weight: each bus's gather end, each sink
+    # device, each account's hearing; a device's volume is its strength or
+    # its weight, as it is a source or a sink
     for bus in list__bus_:
       list__volume.append({"kind": "bus" ,"name": str(bus["number"]) ,"volume__percent": bus["volume__percent"]
                            ,"limit__percent": bus["limit__percent"] ,"is__mute": bus["is__mute"]})
+      list__volume.append({"kind": "bus_weight" ,"name": str(bus["number"]) ,"volume__percent": bus["weight__percent"]
+                           ,"limit__percent": bus["weight_limit__percent"] ,"is__mute": bus["is__weight_mute"]})
     if list__bus_:
       for device in list__device_row(storage_db ,login):
-        if device["kind"] == "source":
-          list__volume.append({"kind": "device" ,"name": device["node_name"]
-                               ,**device_row__volume(storage_db ,login ,device["node_name"])})
+        list__volume.append({"kind": "device" ,"name": device["node_name"]
+                             ,**device_row__volume(storage_db ,login ,device["node_name"])})
     for a in list__tree(storage_db ,login):
       name__a = system_name__in_use(system_db ,database_uuid ,a)
       if name__a is not None:
         list__volume.append({"kind": "account" ,"name": name__a ,**account__volume(storage_db ,a)})
+        list__volume.append({"kind": "account_weight" ,"name": name__a ,**account__weight(storage_db ,a)})
   return {
     "is__hub": is__hub
     ,"is__configured": is__configured_
@@ -881,6 +923,156 @@ def sound__of(asking ,name ,log):
     log.error(name ,f"is neither {asking} nor below it"); return None
   tree__upgrade(storage_db ,login ,log ,False)
   return sound__show(system_db ,storage_db ,account)
+
+# --------------------------------------------------------------------------------
+# awareness: each router's report of whether its account's sound is as the
+# records say, and starting a router that is not running
+
+DIRN__ROUTER_RUNTIME = "Account-Tree-router"   # in the account's runtime directory, /run/user/<uid>
+FILEN__HEALTH = "health.json"
+SECOND__HEALTH_STALE = 20       # a report older than this is from a router not running
+HEALTH__BYTE_MAX = 65536
+UNIT__ROUTER = "Account-Tree_router.service"
+
+def health__read(uid):
+  """
+  The report the router under uid last wrote, a dictionary of version,
+  state, list__problem and age__second, or None. Read as root on another
+  account's behalf, so without following a link at any step below
+  /run/user, and only a plain file of uid's own: an account cannot make its
+  report a way to read another file.
+  """
+  try:
+    fd__run = os.open(f"/run/user/{int(uid)}" ,os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+  except OSError:
+    return None
+  try:
+    fd__dir = os.open(DIRN__ROUTER_RUNTIME ,os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW ,dir_fd=fd__run)
+    try:
+      fd = os.open(FILEN__HEALTH ,os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK ,dir_fd=fd__dir)
+      try:
+        status = os.fstat(fd)
+        if not stat.S_ISREG(status.st_mode) or status.st_uid != uid or status.st_size > HEALTH__BYTE_MAX:
+          return None
+        data = os.read(fd ,HEALTH__BYTE_MAX)
+      finally:
+        os.close(fd)
+    finally:
+      os.close(fd__dir)
+  except OSError:
+    return None
+  finally:
+    os.close(fd__run)
+  try:
+    value = json.loads(data.decode("utf-8"))
+  except (UnicodeDecodeError ,ValueError):
+    return None
+  if not isinstance(value ,dict):
+    return None
+  list__problem = value.get("list__problem")
+  return {"version": str(value.get("version" ,""))[:40] ,"state": str(value.get("state" ,""))[:20]
+          ,"list__problem": [p[:300] for p in (list__problem if isinstance(list__problem ,list) else []) if isinstance(p ,str)][:20]
+          ,"age__second": max(0 ,int(time.time() - status.st_mtime))}
+
+def health__of(system_db ,database_uuid ,account):
+  """
+  The health of account's sound, in the form of the request language's
+  sound_health: its router's own report while it is fresh; else stopped,
+  when the account's user manager runs and the router does not report, or
+  no session, when the account is not in use now and has no sound to keep.
+  """
+  name = system_name__in_use(system_db ,database_uuid ,account)
+  if name is None:
+    return {"account": account["name"] ,"state": "not here" ,"version": "" ,"age__second": 0 ,"list__problem": []}
+  try:
+    uid = pwd.getpwnam(name).pw_uid
+  except KeyError:
+    return {"account": name ,"state": "not here" ,"version": "" ,"age__second": 0 ,"list__problem": []}
+  report = health__read(uid)
+  if report is not None and report["age__second"] <= SECOND__HEALTH_STALE:
+    return {"account": name ,**report}
+  if not os.path.isdir(f"/run/user/{uid}/systemd"):
+    return {"account": name ,"state": "no session" ,"version": "" ,"age__second": 0 ,"list__problem": []}
+  return {"account": name ,"state": "stopped" ,"version": report["version"] if report else ""
+          ,"age__second": report["age__second"] if report else 0
+          ,"list__problem": ["its sound router is not running, though the account is in use"]}
+
+def health__show(system_db ,storage_db ,account):
+  "the health of account's sound and of each account below it, in tree order"
+  database_uuid = uuid__of(storage_db)
+  login = login__of(storage_db ,account)
+  return [health__of(system_db ,database_uuid ,a) for a in list__tree(storage_db ,login)
+          if a["database_uid"] == account["database_uid"] or is__below(storage_db ,a ,account)]
+
+def health__of_named(asking ,name ,log):
+  "health__show for name, asked by asking, which is name or above it; None with an error logged"
+  found = found__tree(name ,log)
+  if found is None: return None
+  system_db ,storage_db ,account ,login ,_ = found
+  account__asking = found__asking(asking ,storage_db ,login ,log)
+  if account__asking is None: return None
+  if account["database_uid"] != account__asking["database_uid"] and not is__below(storage_db ,account ,account__asking):
+    log.error(name ,f"is neither {asking} nor below it"); return None
+  return health__show(system_db ,storage_db ,account)
+
+def router__start(name ,log ,preview=False):
+  """
+  Start the sound router in the user manager of the system account name,
+  through systemctl --user --machine=<name>@, which root may give any
+  account's user manager; one running already keeps running. Returns True
+  when it was started, or would be.
+  """
+  command = ["systemctl" ,"--user" ,f"--machine={name}@" ,"start" ,UNIT__ROUTER]
+  if preview:
+    log.line("would run" ," ".join(command)); return True
+  try:
+    done = subprocess.run(command ,stdin=subprocess.DEVNULL ,capture_output=True ,text=True ,timeout=30)
+  except (OSError ,subprocess.TimeoutExpired) as error:
+    log.error(name ,f"starting its sound router: {error}"); return False
+  if done.returncode != 0:
+    log.error(name ,f"starting its sound router: {(done.stderr or done.stdout).strip()}"); return False
+  log.line("started" ,f"the sound router of {name}")
+  return True
+
+def router__ensure(asking ,log):
+  """
+  For the login account asking, start the sound router of each account of
+  its tree that is in use, its user manager running, while its router does
+  not report: as after the account's session ended and a new one began
+  without the router, or the router ended. The hub's router asks this every
+  half minute. Returns the names of the accounts whose router was started,
+  or None with an error logged.
+  """
+  found = found__tree(asking ,log)
+  if found is None: return None
+  system_db ,storage_db ,account ,login ,_ = found
+  if not is__login(account):
+    log.error(asking ,"is not a login account"); return None
+  started = []
+  for health in health__show(system_db ,storage_db ,account):
+    if health["state"] == "stopped" and router__start(health["account"] ,log):
+      started.append(health["account"])
+  return started
+
+def router__start_named(asking ,name ,log):
+  "start the sound router of name, asked by asking, which is name or above it; False with an error logged"
+  found = found__tree(name ,log)
+  if found is None: return False
+  system_db ,storage_db ,account ,login ,_ = found
+  account__asking = found__asking(asking ,storage_db ,login ,log)
+  if account__asking is None: return False
+  if account["database_uid"] != account__asking["database_uid"] and not is__below(storage_db ,account ,account__asking):
+    log.error(name ,f"is neither {asking} nor below it"); return False
+  system_name = system_name__in_use(system_db ,uuid__of(storage_db) ,account)
+  if system_name is None:
+    log.error(name ,"is not in use on this system"); return False
+  try:
+    uid = pwd.getpwnam(system_name).pw_uid
+  except KeyError:
+    log.error(name ,"has no system account"); return False
+  if not os.path.isdir(f"/run/user/{uid}/systemd"):
+    log.error(name ,"has no session now: its router starts with its next one"); return False
+  return router__start(system_name ,log)
 
 def route__of(asking ,log):
   """
@@ -1227,7 +1419,8 @@ def device__label(asking ,node_name ,label ,log ,preview):
       for p in list__problem: log.error(node_name ,p)
       return False
     device = device_row__find(storage_db ,login ,node_name)
-    if (label or device["description__device"]) == device["description"]:
+    if label == device["description"] or (not label and device["description"] ==
+                                          device__name_short(node_name ,device["kind"] ,device["description__device"])):
       log.line("kept" ,f"the name of {device['description']}" ,"as it was")
       return True
     with storage_db.transaction(f"name the device row {node_name} of {login_name}'s tree" ,preview) as t:
@@ -1452,19 +1645,23 @@ def bus__enable(asking ,number ,is__on ,log ,preview):
              ,None if is__on else "its connections kept; nothing passes through it")
   return bus__change(asking ,number ,f"{'enable' if is__on else 'disable'} bus {number}" ,log ,preview ,change)
 
-def bus__volume_set(asking ,number ,volume ,limit ,is__mute ,log ,preview):
+def bus__volume_set(asking ,number ,volume ,limit ,is__mute ,log ,preview ,is__weight=False):
   """
-  Set the broadcast volume of bus number of asking's tree, in percent of the
-  gathered sound, at most limit percent, and whether it is muted.
+  Set the broadcast strength of bus number of asking's tree, in percent of
+  the gathered sound, at most limit percent, and whether it is muted; with
+  is__weight, the input weight of its gather end, on what other buses'
+  broadcasts give it.
   """
   if not (0 <= limit <= VOLUME__PERCENT__MAX and 0 <= volume <= VOLUME__PERCENT__MAX):
     log.error(f"bus {number}" ,f"a volume and its limit are from 0 to {VOLUME__PERCENT__MAX} percent"); return False
   volume = min(volume ,limit)
+  what = "input weight" if is__weight else "broadcast strength"
   def change(t ,storage_db ,login):
     key = (login["database_uid"] ,number)
-    volume__write(t ,"sound_bus_volume" ,("login__database_uid" ,"bus__number") ,key ,volume ,limit ,is__mute)
-    log.line("set" ,f"bus {number} broadcast volume" ,f"{volume}%, limit {limit}%{', muted' if is__mute else ''}")
-  return bus__change(asking ,number ,f"set the volume of bus {number}" ,log ,preview ,change)
+    volume__write(t ,"sound_bus_weight" if is__weight else "sound_bus_volume" ,("login__database_uid" ,"bus__number") ,key
+                  ,volume ,limit ,is__mute)
+    log.line("set" ,f"bus {number} {what}" ,f"{volume}%, limit {limit}%{', muted' if is__mute else ''}")
+  return bus__change(asking ,number ,f"set the {what} of bus {number}" ,log ,preview ,change)
 
 def volume__write(t ,table ,key__column ,key ,volume ,limit ,is__mute):
   "within the transaction t, replace a volume row"
@@ -1479,11 +1676,13 @@ def account_volume__problem(storage_db ,asking ,account ,volume ,limit):
     return [f"{account['name']} is neither {asking['name']} nor below it"]
   return volume__problem(volume ,limit)
 
-def account__volume_set(asking ,name ,volume ,limit ,is__mute ,log ,preview):
+def account__volume_set(asking ,name ,volume ,limit ,is__mute ,log ,preview ,is__weight=False):
   """
-  Set the volume of what name's programs produce, as it reaches the buses,
-  at most limit, and whether it is muted; asked by name or an account above
-  it. Returns True when it was done, or would be.
+  Set the broadcast strength of name, the volume of what its programs
+  produce as it reaches the buses, at most limit, and whether it is muted;
+  with is__weight, its input weight, the volume of what its programs hear
+  from the buses. Asked by name or an account above it. Returns True when it
+  was done, or would be.
   """
   with StoragePlug.Lock():
     found = found__tree(name ,log)
@@ -1496,9 +1695,11 @@ def account__volume_set(asking ,name ,volume ,limit ,is__mute ,log ,preview):
       for p in list__problem: log.error(name ,p)
       return False
     volume = min(volume ,limit)
-    with storage_db.transaction(f"set the volume of {name}" ,preview) as t:
-      volume__write(t ,"sound_account_volume" ,("database_uid",) ,(account["database_uid"],) ,volume ,limit ,is__mute)
-    log.line("set" ,f"{name} volume" ,f"{volume}%, limit {limit}%{', muted' if is__mute else ''}")
+    what = "input weight" if is__weight else "broadcast strength"
+    with storage_db.transaction(f"set the {what} of {name}" ,preview) as t:
+      volume__write(t ,"sound_account_weight" if is__weight else "sound_account_volume" ,("database_uid",)
+                    ,(account["database_uid"],) ,volume ,limit ,is__mute)
+    log.line("set" ,f"{name} {what}" ,f"{volume}%, limit {limit}%{', muted' if is__mute else ''}")
     Notice.notice__give(login_name ,log ,preview)
     return True
 
@@ -1508,15 +1709,13 @@ def device_volume__problem(storage_db ,asking ,node_name ,volume ,limit):
   device = device_row__find(storage_db ,asking ,node_name)
   if device is None:
     return [f"the tree has no device row {node_name}"]
-  if device["kind"] != "source":
-    return [f"{device['description']} is a sink; a producer's volume is set, and a sink produces nothing"]
   return volume__problem(volume ,limit)
 
 def device__volume_set(asking ,node_name ,volume ,limit ,is__mute ,log ,preview):
   """
-  Set the volume of a source device of asking's tree, an input, set on the
-  device itself, at most limit, and whether it is muted. Returns True when
-  it was done, or would be.
+  Set the volume of a device of asking's tree, set on the device itself, at
+  most limit, and whether it is muted: a source's broadcast strength, a
+  sink's input weight. Returns True when it was done, or would be.
   """
   with StoragePlug.Lock():
     found = found__tree(asking ,log)
@@ -1546,7 +1745,7 @@ def bus__remove(asking ,number ,log ,preview):
     for a in list__tree(storage_db ,login):
       t.execute("DELETE FROM sound_permit_bus_end WHERE database_uid = ? AND bus__number = ?" ,(a["database_uid"] ,number))
     for table in ("sound_device_bus_end" ,"sound_device_row_bus_end" ,"sound_bus_position" ,"sound_bus_off" ,"sound_bus_volume"
-                  ,"sound_bus"):
+                  ,"sound_bus_weight" ,"sound_bus"):
       t.execute(f"DELETE FROM {table} WHERE login__database_uid = ? AND bus__number = ?" ,key)
     t.execute("DELETE FROM sound_bus_link WHERE login__database_uid = ? AND (from__bus__number = ? OR to__bus__number = ?)"
               ,(*key ,number))
@@ -1578,6 +1777,7 @@ def bus__renumber(asking ,log ,preview):
                     ,("sound_bus_position" ,"bus__number" ,"login__database_uid = ?" ,[uid])
                     ,("sound_bus_off" ,"bus__number" ,"login__database_uid = ?" ,[uid])
                     ,("sound_bus_volume" ,"bus__number" ,"login__database_uid = ?" ,[uid])
+                    ,("sound_bus_weight" ,"bus__number" ,"login__database_uid = ?" ,[uid])
                     ,("sound_permit_bus_end" ,"bus__number" ,f"database_uid IN ({mark})" ,list__uid)]
     # first out of the way, then each to its new number, so no two rows meet on the way
     t.execute("UPDATE sound_bus SET name = name || '~' WHERE login__database_uid = ?" ,(uid,))
@@ -1596,7 +1796,7 @@ def bus__renumber(asking ,log ,preview):
 def account__forget(t ,account):
   "within the transaction t, delete an account's sound rows, as deallocation does"
   for table in ("sound_permit_bus_end" ,"sound_permit_device" ,"sound_grant_switch" ,"sound_grant_switch_end" ,"sound_own_off"
-                ,"sound_master_off" ,"sound_self_off" ,"sound_account_volume" ,"sound_connection"
+                ,"sound_master_off" ,"sound_self_off" ,"sound_account_volume" ,"sound_account_weight" ,"sound_connection"
                 ,"sound_connection_table"):
     t.execute(f"DELETE FROM {table} WHERE database_uid = ?" ,(account["database_uid"],))
 

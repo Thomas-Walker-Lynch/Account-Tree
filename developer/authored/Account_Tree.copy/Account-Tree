@@ -79,6 +79,16 @@ Usage: Account-Tree <command> [argument ...]
                        unit, journal and plan, the FIFOs, the audio nodes, the
                        links, the stream targets and WirePlumber's view; for
                        finding why a sound is not heard. Changes nothing
+  sound awareness [<account>]
+                       whether the sound of the account, this one by default,
+                       and of each below it is as the patch panel says, as each
+                       router reports it: ok, repairing, failing, stopped,
+                       unreached or no session, the router's version, and what
+                       differs
+  sound router start <account>
+                       start the sound router of an account in use whose router
+                       is not running; the hub's router does this on its own
+                       within half a minute
   sound on|off <account> [master|self] [gather|broadcast]
                        turn a switch of <account> on or off, for one end or
                        both: master, by default, for its whole panel, its own
@@ -93,11 +103,15 @@ Usage: Account-Tree <command> [argument ...]
                        on broadcast ends and a source on gather ends. Its switch
                        is not turned on while the device is not on this system
   sound volume <account> <volume> [<limit>] [mute|unmute]
+  sound weight <account> <volume> [<limit>] [mute|unmute]
+                       an account's broadcast strength, the volume of what its
+                       programs produce, or its input weight, the volume of what
+                       they hear; set by the account or one above it. In
+                       percent, 100 as produced or heard, at most its limit
   sound device volume <device> <volume> [<limit>] [mute|unmute]
-                       the volume of a signal producer: what an account's
-                       programs produce, set by the account or one above it; or
-                       a source device's, an input's, set by the login account.
-                       In percent, 100 as produced, at most its limit
+                       for the login account: a device's volume, set on the
+                       device: a source's broadcast strength, a sink's input
+                       weight
   sound device delete <device>
                        for the login account: delete the row of a device that
                        is not on this system
@@ -118,7 +132,9 @@ Usage: Account-Tree <command> [argument ...]
                        through it; for the login account
   sound bus renumber   number the buses 1, 2, 3 from left to right
   sound bus volume <bus> <volume> [<limit>] [mute|unmute]
-                       a bus's broadcast volume, in percent, 100 as gathered, at
+  sound bus weight <bus> <volume> [<limit>] [mute|unmute]
+                       a bus's broadcast strength, or the input weight of its
+                       gather end, on what other buses give it; in percent, at
                        most its limit, by default 100; for the login account
   sound bus link|unlink <bus> <bus>
                        add the first bus's sum to the second: link its
@@ -429,8 +445,11 @@ def request_error(error):
 def sound__print_bus(sound):
   print("bus, left to right")
   for bus in sound["list__bus"]:
-    state = "disabled" if bus["is__off"] else f"volume {bus['volume__percent']}% limit {bus['limit__percent']}%"
-    if bus["is__mute"]: state += " muted"
+    state = "disabled" if bus["is__off"] else f"strength {bus['volume__percent']}% limit {bus['limit__percent']}%"
+    if not bus["is__off"] and bus["is__mute"]: state += " muted"
+    if not bus["is__off"]:
+      state += f"  weight {bus['weight__percent']}% limit {bus['weight_limit__percent']}%"
+      if bus["is__weight_mute"]: state += " muted"
     print(f"  {bus['number']:>3}  {state}    gather: {', '.join(bus['list__gather']) or '-'}"
           f"    broadcast: {', '.join(bus['list__broadcast']) or '-'}")
 
@@ -497,8 +516,10 @@ def bus__number(sound ,text):
 
 def command__sound(rest):
   import Request·Composer as composer
-  if not rest or rest[0] not in ("show" ,"on" ,"off" ,"permit" ,"device" ,"bus" ,"probe" ,"volume"):
-    print("Error: sound is given show, on, off, permit, device, bus, volume or probe; run Account-Tree for the forms."
+  if not rest or rest[0] not in ("show" ,"on" ,"off" ,"permit" ,"device" ,"bus" ,"probe" ,"volume" ,"weight"
+                  ,"awareness" ,"router"):
+    print("Error: sound is given show, on, off, permit, device, bus, volume, weight, awareness, router or probe;"
+          " run Account-Tree for the forms."
           ,file=sys.stderr)
     return 1
   word ,rest = rest[0] ,rest[1:]
@@ -511,6 +532,23 @@ def command__sound(rest):
     return 0
   current = AccountTree.acting_account().name
   try:
+    if word == "awareness":
+      if len(rest) > 1:
+        print("Error: sound awareness is given at most one account." ,file=sys.stderr); return 1
+      name = account_name(rest[0]) if rest else current
+      if name is None: return 1
+      for h in composer.sound_health_show(name):
+        line = f"{h['account']:<28} {h['state']:<11} {h['version']:<10}"
+        if h["list__problem"]: line += "  " + "; ".join(h["list__problem"])
+        print(line.rstrip())
+      return 0
+    if word == "router":
+      if len(rest) != 2 or rest[0] != "start":
+        print("Error: sound router is given start and an account." ,file=sys.stderr); return 1
+      name = account_name(rest[1])
+      if name is None: return 1
+      report(composer.sound_router_start(name))
+      return 0
     if word == "show":
       if len(rest) != 1:
         print("Error: sound show is given one account." ,file=sys.stderr); return 1
@@ -518,11 +556,11 @@ def command__sound(rest):
       if name is None: return 1
       sound__print(composer.sound_show(name) ,name)
       return 0
-    if word == "volume" or (word == "device" and rest[:1] == ["volume"]):
+    if word in ("volume" ,"weight") or (word == "device" and rest[:1] == ["volume"]):
       if word == "device": rest = rest[1:]
       if len(rest) < 2:
-        print("Error: a volume is given a producer, then a percent, then a limit, mute or unmute." ,file=sys.stderr); return 1
-      if word == "volume":
+        print(f"Error: a {word} is given a row, then a percent, then a limit, mute or unmute." ,file=sys.stderr); return 1
+      if word in ("volume" ,"weight"):
         name = account_name(rest[0])
         if name is None: return 1
         row = next((r for r in composer.sound_show(name)["list__row"] if r["name"] == name) ,None)
@@ -530,11 +568,16 @@ def command__sound(rest):
         name = rest[0]
         row = next((r for r in composer.sound_show(current)["list__row"] if r["name"] == name) ,None)
       if row is None:
-        print(f"Error: {rest[0]!r} is not a signal producer of this tree." ,file=sys.stderr); return 1
+        print(f"Error: {rest[0]!r} is not a row of this tree's matrices." ,file=sys.stderr); return 1
+      if word == "weight":
+        row = {"volume__percent": row["weight__percent"] ,"limit__percent": row["weight_limit__percent"]
+               ,"is__mute": row["is__weight_mute"]}
       setting = volume__parse(rest[1:] ,row)
       if setting is None: return 1
       if word == "volume":
         report(composer.sound_account_volume_set(name ,*setting))
+      elif word == "weight":
+        report(composer.sound_account_weight_set(name ,*setting))
       else:
         report(composer.sound_device_volume_set(name ,*setting))
       return 0
@@ -604,8 +647,9 @@ def command__sound(rest):
         report(composer.sound_own_set(name ,f"{kind}.{end}" ,word == "on"))
       return 0
     # bus
-    if not rest or rest[0] not in ("show" ,"add" ,"remove" ,"enable" ,"disable" ,"renumber" ,"volume" ,"link" ,"unlink"):
-      print("Error: sound bus is given show, add, remove, enable, disable, renumber, volume, link or unlink." ,file=sys.stderr)
+    if not rest or rest[0] not in ("show" ,"add" ,"remove" ,"enable" ,"disable" ,"renumber" ,"volume" ,"weight" ,"link" ,"unlink"):
+      print("Error: sound bus is given show, add, remove, enable, disable, renumber, volume, weight, link or unlink."
+            ,file=sys.stderr)
       return 1
     verb ,rest = rest[0] ,rest[1:]
     if verb == "show":
@@ -639,10 +683,14 @@ def command__sound(rest):
     number = bus__number(sound ,rest[0])
     if number is None:
       print(f"Error: the tree has no bus {rest[0]!r}." ,file=sys.stderr); return 1
-    if verb == "volume":
-      setting = volume__parse(rest[1:] ,next(b for b in sound["list__bus"] if b["number"] == number))
+    if verb in ("volume" ,"weight"):
+      bus = next(b for b in sound["list__bus"] if b["number"] == number)
+      if verb == "weight":
+        bus = {"volume__percent": bus["weight__percent"] ,"limit__percent": bus["weight_limit__percent"]
+               ,"is__mute": bus["is__weight_mute"]}
+      setting = volume__parse(rest[1:] ,bus)
       if setting is None: return 1
-      report(composer.sound_bus_volume_set(number ,*setting))
+      report((composer.sound_bus_weight_set if verb == "weight" else composer.sound_bus_volume_set)(number ,*setting))
       return 0
     if len(rest) != 1:
       print(f"Error: sound bus {verb} is given one bus, by number." ,file=sys.stderr); return 1
