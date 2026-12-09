@@ -45,17 +45,30 @@ the definition in Request·Language.py. They are LIST__CHECK:
                  sound_own_on         the account is the asking account or
                  sound_own_off        below it
                  sound_device_issue   a device's row is set by the login
-                 sound_device_revoke  account, @output on broadcast ends and
-                                      @input on gather ends
+                 sound_device_revoke  account, a sink on broadcast ends and a
+                                      source on gather ends; its switch is
+                                      not turned on while the device is not
+                                      on this system
+                 sound_device_delete  the login account deletes a device row
+                                      of a device not on this system
+                 sound_device_report  the asking account is a login account
+                 sound_account_volume_set  the account is the asking account
+                                      or below it
+                 sound_device_volume_set   the login account sets a source
+                                      device's volume
                  sound_connection_set the account is the asking account or
                  sound_connection_reset below it and has a table; a new
                                       table's lines are well formed, name
                                       the tree's buses, and in the login
                                       account's table are device lines only
-                 sound_bus_make       the asking account is the tree's login
-                 sound_bus_remove     account; a bus removed is named in no
-                 sound_bus_link       connection table; a link joins two
-                 sound_bus_unlink     buses of the tree
+                 sound_bus_add        the asking account is the tree's login
+                 sound_bus_remove     account, and a bus named is the tree's;
+                 sound_bus_enable     a volume and its limit are from 0 to
+                 sound_bus_disable    200 percent; a link joins two buses of
+                 sound_bus_renumber   the tree
+                 sound_bus_volume_set
+                 sound_bus_link
+                 sound_bus_unlink
                  sound_route_show     the asking account is in a tree
                see Request·Record.py and Sound.py
   filesystem   the display the request names is the asking account's, or
@@ -186,7 +199,7 @@ def check_language(list__instruction_view ,data ,constraint ,gate_invoking_accou
     if account_name in list__member:
       list__problem.append(at + f"{account_name} is given as sharing with itself")
   elif view.operation in ("sound_show" ,"sound_permit_issue" ,"sound_permit_revoke" ,"sound_connection_set" ,"sound_connection_reset"
-                          ,"sound_own_on" ,"sound_own_off"):
+                          ,"sound_own_on" ,"sound_own_off" ,"sound_account_volume_set"):
     at = f"@{view.index} {view.operation}: "
     value = literal(view)
     problem = valid_name(value[0])
@@ -259,25 +272,45 @@ def check_language(list__instruction_view ,data ,constraint ,gate_invoking_accou
         list__problem.append(at + "an account is given twice")
       if value[0] in list__member:
         list__problem.append(at + f"{value[0]} is given as sharing with itself")
-  elif view.operation in ("sound_device_issue" ,"sound_device_revoke"):
+  elif view.operation in ("sound_device_issue" ,"sound_device_revoke" ,"sound_device_delete"):
     at = f"@{view.index} {view.operation}: "
-    device ,permit = literal(view)
-    if device not in Sound.LIST__DEVICE:
-      list__problem.append(at + f"{clean(repr(device))} is not a device; the devices are {' and '.join(Sound.LIST__DEVICE)}")
-    try:
-      Sound.permit__parse(permit)
-    except ValueError as error:
-      list__problem.append(at + clean(str(error)))
+    value = literal(view)
+    problem = Sound.device_text__problem(value[0] ,"node name")
+    if problem:
+      list__problem.append(at + clean(problem))
+    if view.operation != "sound_device_delete":
+      try:
+        Sound.permit__parse(value[1])
+      except ValueError as error:
+        list__problem.append(at + clean(str(error)))
+  elif view.operation == "sound_device_report":
+    at = f"@{view.index} {view.operation}: "
+    list__problem += [at + clean(p) for p in Sound.device_report__problem(literal(view)[0])]
+  elif view.operation in ("sound_account_volume_set" ,"sound_device_volume_set"):
+    at = f"@{view.index} {view.operation}: "
+    name ,volume ,limit ,_ = literal(view)
+    if view.operation == "sound_device_volume_set":
+      problem = Sound.device_text__problem(name ,"node name")
+      if problem: list__problem.append(at + clean(problem))
+    list__problem += [at + p for p in Sound.volume__problem(volume ,limit)]
+  elif view.operation == "sound_bus_volume_set":
+    at = f"@{view.index} {view.operation}: "
+    number ,volume ,limit ,_ = literal(view)
+    if not 0 < number <= Sound.BUS_NUMBER__MAX:
+      list__problem.append(at + f"a bus number is from 1 to {Sound.BUS_NUMBER__MAX}")
+    if not (0 <= volume <= Sound.VOLUME__PERCENT__MAX and 0 <= limit <= Sound.VOLUME__PERCENT__MAX):
+      list__problem.append(at + f"a volume and its limit are from 0 to {Sound.VOLUME__PERCENT__MAX} percent")
   elif view.operation in ("sound_bus_link" ,"sound_bus_unlink"):
     at = f"@{view.index} {view.operation}: "
     for number in literal(view):
       if not 0 < number <= Sound.BUS_NUMBER__MAX:
         list__problem.append(at + f"a bus number is from 1 to {Sound.BUS_NUMBER__MAX}")
-  elif view.operation in ("sound_bus_make" ,"sound_bus_remove"):
+  elif view.operation in ("sound_bus_add" ,"sound_bus_remove" ,"sound_bus_enable" ,"sound_bus_disable"):
     at = f"@{view.index} {view.operation}: "
     value = literal(view)
-    if not 0 < value[0] <= Sound.BUS_NUMBER__MAX:
-      list__problem.append(at + f"a bus number is from 1 to {Sound.BUS_NUMBER__MAX}")
+    least = 0 if view.operation == "sound_bus_add" else 1
+    if not least <= value[0] <= Sound.BUS_NUMBER__MAX:
+      list__problem.append(at + f"a bus number is from {least} to {Sound.BUS_NUMBER__MAX}")
   return list__problem
 
 def check_constraint(list__instruction_view ,data ,constraint ,gate_invoking_account):
@@ -368,14 +401,24 @@ def sound__problem(system_db ,asking ,operation ,value):
       return [f"{asking} is in no tree whose login account is on its storage"]
     if operation == "sound_route_show":
       return []
-    if operation == "sound_bus_make":
-      return Sound.bus_make__problem(storage_db ,account__asking ,value[0])
+    if operation == "sound_bus_add":
+      return Sound.bus__problem(storage_db ,account__asking ,value[0] or None)
+    if operation in ("sound_bus_enable" ,"sound_bus_disable" ,"sound_bus_volume_set"):
+      return Sound.bus__problem(storage_db ,account__asking ,value[0])
+    if operation == "sound_bus_renumber":
+      return Sound.bus__problem(storage_db ,account__asking)
+    if operation == "sound_device_volume_set":
+      return Sound.device_volume__problem(storage_db ,account__asking ,value[0] ,value[1] ,value[2])
+    if operation == "sound_device_delete":
+      return Sound.device_delete__problem(storage_db ,account__asking ,value[0])
+    if operation == "sound_device_report":
+      return [] if Sound.is__login(account__asking) else [f"{asking} is not a login account, so it has no devices to report"]
     if operation in ("sound_bus_link" ,"sound_bus_unlink"):
       return Sound.bus_link__problem(storage_db ,account__asking ,value[0] ,value[1])
     if operation == "sound_bus_remove":
       return Sound.bus_remove__problem(system_db ,storage_db ,account__asking ,value[0])
     if operation in ("sound_device_issue" ,"sound_device_revoke"):
-      return Sound.device_issue__problem(storage_db ,account__asking ,value[0] ,value[1])
+      return Sound.device_issue__problem(storage_db ,account__asking ,value[0] ,value[1] ,operation == "sound_device_issue")
     name = value[0]
     if name == asking:
       account = account__asking
@@ -395,6 +438,8 @@ def sound__problem(system_db ,asking ,operation ,value):
       return Sound.connection_set__problem(storage_db ,account__asking ,account ,None)
     if operation in ("sound_own_on" ,"sound_own_off"):
       return Sound.own_set__problem(storage_db ,account__asking ,account ,value[1])
+    if operation == "sound_account_volume_set":
+      return Sound.account_volume__problem(storage_db ,account__asking ,account ,value[1] ,value[2])
     return [f"{operation} is not a sound request the guard knows"]
   finally:
     storage_db.close()

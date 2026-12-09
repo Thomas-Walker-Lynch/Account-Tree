@@ -168,20 +168,18 @@ CREATE TABLE IF NOT EXISTS sound_connection (
   PRIMARY KEY (database_uid ,line__number)
 );
 
--- The grant switch of each account whose switch is on: the left column of the
--- sound matrix. A child account's switch is set by an account above it; the
--- login account's by itself. A row is active, its permits in force, when its
--- switch is on and the grant reaches it from above: for the login account,
--- the system's grant; for another, its parent's grant reaching it and its
--- parent's switch for it on.
+-- The grant switch of each account whose switch was on, in versions 2 to 4 of
+-- a tree's records, one switch for both ends. Version 5 reads it only to bring
+-- a tree to sound_grant_switch_end.
 CREATE TABLE IF NOT EXISTS sound_grant_switch (
   database_uid  INTEGER PRIMARY KEY,
   made          TEXT NOT NULL
 );
 
--- A device of the hub, @output or @input, is a row of the login account's
--- matrix of its own: its grant switch, set by the login account, and the bus
--- ends it is on, @output on broadcast ends and @input on gather ends.
+-- The chosen output and input of the hub, @output and @input, as rows of
+-- their own, in versions 2 to 5: the switch, and the bus ends. Version 6 gives
+-- their settings to the hub's default sink and source the first time its
+-- router reports its devices, and reads these tables no more.
 CREATE TABLE IF NOT EXISTS sound_device_switch (
   login__database_uid  INTEGER NOT NULL,
   device               TEXT NOT NULL CHECK (device IN ('@output' ,'@input')),
@@ -209,9 +207,8 @@ CREATE TABLE IF NOT EXISTS sound_bus_link (
   PRIMARY KEY (login__database_uid ,from__bus__number ,to__bus__number)
 );
 
--- An account whose own switch is off: the box in the title of its Sound panel.
--- The grant stops at it, so its own programs and every account below it are
--- silent. Set by the account itself or one above it; on when there is no row.
+-- An account whose own switch was off, in version 4 of a tree's records.
+-- Version 5 reads it only to bring a tree to sound_master_off.
 CREATE TABLE IF NOT EXISTS sound_own_off (
   database_uid  INTEGER PRIMARY KEY,
   made          TEXT NOT NULL
@@ -244,6 +241,104 @@ CREATE TABLE IF NOT EXISTS sound_self_off (
   bus_end       TEXT NOT NULL CHECK (bus_end IN ('gather' ,'broadcast')),
   made          TEXT NOT NULL,
   PRIMARY KEY (database_uid ,bus_end)
+);
+
+-- Version 6 of a tree's sound records.
+--
+-- The order of a tree's buses, left to right in the matrices: position, from
+-- 1. A bus with no row comes after those with one, by number.
+CREATE TABLE IF NOT EXISTS sound_bus_position (
+  login__database_uid  INTEGER NOT NULL,
+  bus__number          INTEGER NOT NULL,
+  position             INTEGER NOT NULL,
+  PRIMARY KEY (login__database_uid ,bus__number)
+);
+
+-- A bus that is disabled: its connections are kept, and the hub does not make
+-- it, so nothing passes through it.
+CREATE TABLE IF NOT EXISTS sound_bus_off (
+  login__database_uid  INTEGER NOT NULL,
+  bus__number          INTEGER NOT NULL,
+  made                 TEXT NOT NULL,
+  PRIMARY KEY (login__database_uid ,bus__number)
+);
+
+-- The number of a bus that was deleted; it is not given again until the
+-- buses are renumbered.
+CREATE TABLE IF NOT EXISTS sound_bus_retired (
+  login__database_uid  INTEGER NOT NULL,
+  bus__number          INTEGER NOT NULL,
+  retired              TEXT NOT NULL,
+  PRIMARY KEY (login__database_uid ,bus__number)
+);
+
+-- The broadcast volume of a bus, in percent, 100 being as gathered, at most
+-- 200; its limit, which the volume does not pass; and whether it is muted. A
+-- bus with no row is at 100, limit 100, not muted.
+CREATE TABLE IF NOT EXISTS sound_bus_volume (
+  login__database_uid  INTEGER NOT NULL,
+  bus__number          INTEGER NOT NULL,
+  volume__percent      INTEGER NOT NULL,
+  limit__percent       INTEGER NOT NULL,
+  is__mute             INTEGER NOT NULL,
+  made                 TEXT NOT NULL,
+  PRIMARY KEY (login__database_uid ,bus__number)
+);
+
+-- The volume of what an account produces, its programs' sound as it reaches
+-- the buses, in percent, its limit, and whether it is muted; as for a bus, an
+-- account with no row is at 100, limit 100, not muted. Set by the account or
+-- one above it.
+CREATE TABLE IF NOT EXISTS sound_account_volume (
+  database_uid     INTEGER PRIMARY KEY,
+  volume__percent  INTEGER NOT NULL,
+  limit__percent   INTEGER NOT NULL,
+  is__mute         INTEGER NOT NULL,
+  made             TEXT NOT NULL
+);
+
+-- The volume of a source device, an input, set on the device itself, in
+-- percent, its limit, and whether it is muted.
+CREATE TABLE IF NOT EXISTS sound_device_row_volume (
+  login__database_uid  INTEGER NOT NULL,
+  node_name            TEXT NOT NULL,
+  volume__percent      INTEGER NOT NULL,
+  limit__percent       INTEGER NOT NULL,
+  is__mute             INTEGER NOT NULL,
+  made                 TEXT NOT NULL,
+  PRIMARY KEY (login__database_uid ,node_name)
+);
+
+-- A sound device of the hub, collected from every system the storage was
+-- plugged into: its PipeWire node name, which names it on any system that has
+-- it; a sink, an output, on broadcast ends, or a source, an input, on gather
+-- ends; and the description it was last seen with. Whether it is on this
+-- system is not recorded: the hub's router reports that while it runs.
+CREATE TABLE IF NOT EXISTS sound_device_row (
+  login__database_uid  INTEGER NOT NULL,
+  node_name            TEXT NOT NULL,
+  kind                 TEXT NOT NULL CHECK (kind IN ('sink' ,'source')),
+  description          TEXT NOT NULL,
+  made                 TEXT NOT NULL,
+  PRIMARY KEY (login__database_uid ,node_name)
+);
+
+-- A device row whose grant switch is on.
+CREATE TABLE IF NOT EXISTS sound_device_row_on (
+  login__database_uid  INTEGER NOT NULL,
+  node_name            TEXT NOT NULL,
+  made                 TEXT NOT NULL,
+  PRIMARY KEY (login__database_uid ,node_name)
+);
+
+-- A device row on a bus end: a sink on broadcast ends, a source on gather ends.
+CREATE TABLE IF NOT EXISTS sound_device_row_bus_end (
+  login__database_uid  INTEGER NOT NULL,
+  node_name            TEXT NOT NULL,
+  bus__number          INTEGER NOT NULL,
+  bus_end              TEXT NOT NULL CHECK (bus_end IN ('gather' ,'broadcast')),
+  made                 TEXT NOT NULL,
+  PRIMARY KEY (login__database_uid ,node_name ,bus__number ,bus_end)
 );
 
 -- The form a tree's sound records are in. Version 2 has grant switches and

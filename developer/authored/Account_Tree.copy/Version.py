@@ -9,6 +9,6 @@ handing-over-work_numbered-pass.html. The version Account-Tree prints is the
 standard it keeps followed by PASS, so it says which pass is installed.
 """
 
-PASS = 46
+PASS = 47
 STANDARD = "5.0"
 VERSION = f"v{STANDARD}.{PASS}"

@@ -76,7 +76,6 @@ ENTER__SCRIPT = '"$1" enter "$2" || { echo; echo "Press Enter to close this term
 
 MARK__SYMBOL = {"blank": "not held" ,"gray": "held, and its row without the grant" ,"full": "held and in force"}
 SWITCH__SYMBOL = {"blank": "off" ,"gray": "on, and the grant does not reach the row" ,"full": "on, and the row active"}
-DEVICE__TITLE = {"@output": "@output  speaker" ,"@input": "@input  microphone"}
 
 # the windows the main window opens, by key, and the title of each
 WINDOW__TITLE = {"child": "child account" ,"make": "make" ,"share": "share" ,"sound": "sound" ,"files": "files"
@@ -151,6 +150,18 @@ checkbutton.account-tree-own check:checked ,checkbutton.account-tree-own check:i
   border-color: #26a269;
   color: white;
 }
+/* the grant cell of a device not on this system: hatched, as it cannot be
+   granted sound here */
+checkbutton.account-tree-absent check ,checkbutton.account-tree-absent:disabled check {
+  background-image: repeating-linear-gradient(45deg ,#9a9996 0px ,#9a9996 3px ,transparent 3px ,transparent 6px);
+  border-color: #9a9996;
+  opacity: 1;
+}
+/* a bus's volume slider: the part above 100 percent, over the gathered
+   volume, red; 100 percent is the middle of the slider */
+scale.account-tree-volume trough {
+  background-image: linear-gradient(to right ,transparent 50% ,alpha(#c01c28 ,0.45) 50%);
+}
 checkbutton.account-tree-loop check:checked ,checkbutton.account-tree-loop check:indeterminate {
   background-image: none;
   background-color: #c01c28;
@@ -188,6 +199,25 @@ def terminal__argv(argv):
 
 
 UNIT__ROUTER = "Account-Tree_router.service"
+
+TEXT__SOUND_HELP = """\
+Account-Tree speaks of signals, not of sound. A signal producer makes a signal: a program that plays, a \
+microphone, a bus's broadcast. A signal consumer takes one in: a speaker, headphones, a program that records, a \
+bus's gather end. A speaker makes sound in the room, and so is often called a sound producer, but here it is a \
+signal consumer.
+
+A bus sums what is connected to its gather end and broadcasts the sum from its broadcast end. The first matrix \
+connects each signal producer to the gather ends of buses; the second connects each signal consumer to their \
+broadcast ends. A bus's own broadcast can be a producer for another bus, and a bus's gather end a consumer of \
+another's broadcast: those are the bus rows at the bottom.
+
+Rows: the window's account first, then the devices, then its child accounts, then the buses. The grant column is \
+a row's switch; the boxes beside Sound are the whole panel's, one for each matrix. A green cell has the grant, a \
+blue cell is a connection in force, a dash is set but without the grant. A device cell hatched grey is a device \
+not on this system: its settings are kept for the systems that have it. The right button on a grant cell gives a \
+menu; the menu above each bus number disables, enables, adds or deletes buses.
+
+Signal producer volume sets each producer's volume, before the buses sum it."""
 
 def router__ensure():
   """
@@ -1183,9 +1213,23 @@ def build_window_class(Gtk ,GLib):
       if not sound["is__configured"]:
         box.append(self.label("sound is not configured for the tree yet: the first switch or permit set, or the first bus made,"
                               " makes the default buses" ,dim=True))
+      # the toolbar: sound functions, for the whole patch panel, and help
+      toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
+      toolbar.append(self.menu_button("sound functions"
+                                      ,[("renumber buses" ,is__login ,lambda: self.sound__bus_renumber())]
+                                      ,"number the buses 1, 2, 3 from left to right" if is__login
+                                      else "the login account's window changes the buses"))
+      help_ = Gtk.MenuButton(label="help")
+      popover = Gtk.Popover()
+      text = Gtk.Label(label=TEXT__SOUND_HELP ,wrap=True ,xalign=0)
+      text.set_max_width_chars(80)
+      popover.set_child(text)
+      help_.set_popover(popover)
+      toolbar.append(help_)
+      box.append(toolbar)
       side = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD*2)
-      for end ,title in (("gather" ,"Sound producers connected to bus gather end")
-                         ,("broadcast" ,"Sound consumers connected to bus broadcast end")):
+      for end ,title in (("gather" ,"Signal producers connected to bus gather end")
+                         ,("broadcast" ,"Signal consumers connected to bus broadcast end")):
         frame ,inner = self.panel(title)
         frame.set_valign(Gtk.Align.START)
         inner.append(self.sound__matrix(sound ,is__login ,end))
@@ -1195,6 +1239,10 @@ def build_window_class(Gtk ,GLib):
       if any(link["is__cycle"] for link in sound["list__bus_link"]):
         box.append(self.label("red: links between buses that form a loop; the hub does not make them while the loop is closed"
                               ,dim=True))
+      frame ,inner = self.panel("Signal producer volume")
+      frame.set_halign(Gtk.Align.START)
+      inner.append(self.sound__volume(sound ,is__login))
+      box.append(frame)
       frame ,inner = self.panel("Connection")
       self.sound__connection(sound ,inner)
       box.append(frame)
@@ -1208,59 +1256,112 @@ def build_window_class(Gtk ,GLib):
       if window is not None:
         GLib.idle_add(lambda: window.set_focus(None) and False)
 
+    def menu_button(self ,label ,list__item ,tooltip=None):
+      """
+      A button that drops down a menu: list__item, (label ,is__sensitive
+      ,action) each, an item that cannot be chosen now shown greyed out.
+      """
+      # a menu button with no label shows the arrow alone
+      button = Gtk.MenuButton(label=label) if label else Gtk.MenuButton()
+      button.set_popover(self.menu__popover(list__item))
+      if tooltip: button.set_tooltip_text(tooltip)
+      return button
+
+    def menu__popover(self ,list__item):
+      popover = Gtk.Popover()
+      menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+      for text ,is__sensitive ,action in list__item:
+        item = Gtk.Button(label=text ,has_frame=False)
+        item.get_child().set_halign(Gtk.Align.START)
+        item.set_sensitive(is__sensitive)
+        def chosen(_ ,a=action):
+          popover.popdown()
+          GLib.idle_add(lambda: a() and False)
+        item.connect("clicked" ,chosen)
+        menu.append(item)
+      popover.set_child(menu)
+      return popover
+
+    def right_menu__attach(self ,widget ,list__item):
+      "the right button on widget drops down a menu of list__item, as menu_button's"
+      popover = self.menu__popover(list__item)
+      popover.set_parent(widget)
+      gesture = Gtk.GestureClick(button=3)
+      gesture.connect("pressed" ,lambda g ,n ,x ,y: popover.popup())
+      widget.add_controller(gesture)
+
     def sound__matrix(self ,sound ,is__login ,end):
       """
       One of the two matrices, of the same form in every account's window.
       With end gather, the sound producers, a column for each bus's gather
       end; with end broadcast, the sound consumers, a column for each bus's
-      broadcast end. The rows, from the top: the window account; the device
-      for that end, @input among the producers and @output among the
-      consumers; each child account; each bus's other end, its links; and +
-      to make a bus, so a new bus is a row at the bottom and a column at the
-      right. The grant column is first.
+      broadcast end; the title of its panel says which, so a column is
+      headed by its bus's number alone. Above the numbers, a menu for each
+      bus: disable, enable, add a bus to the right, delete. The rows, from
+      the top: the window account; each device for that end, a source among
+      the producers and a sink among the consumers; each child account; and
+      each bus's other end, its links. The grant column is first.
 
       Each matrix's grant column is for its own end, independent of the
       other's. The window account's grant cell is its self switch, for its
       own programs alone: off, blank; on, full while the window account
       carries the grant for the end, gray while it does not. The master
-      switches, for the whole panel, are beside the panel's title. Its permits are set by an account above it, or
-      by itself when it is the login account. The devices, the links and +
-      are the hub's, set only in the login account's window. A permit is
-      blue only while its row has the grant; held in a row without the
-      grant, it is a dash.
+      switches, for the whole panel, are beside the panel's title. A
+      device's grant cell is hatched when the device is not on this system:
+      it cannot be granted sound here, and its settings are kept. The right
+      button on a grant cell gives a menu: grant on, grant off, and for a
+      device not on this system, delete row. A permit is blue only while its
+      row has the grant; held in a row without the grant, it is a dash. The
+      devices, the bus rows and the bus menus are the hub's, set only in the
+      login account's window.
       """
       list__bus = sound["list__bus"]
       other = "broadcast" if end == "gather" else "gather"
       map__link = {(link["from"] ,link["to"]): link for link in sound["list__bus_link"]}
       set__loop = {n for link in sound["list__bus_link"] if link["is__cycle"] for n in (link["from"] ,link["to"])}
+      set__off = {bus["number"] for bus in list__bus if bus["is__off"]}
       grid = Gtk.Grid(column_spacing=PAD ,row_spacing=PAD)
-      grid.attach(self.label("<b>row</b>" ,markup=True ,wrap=False) ,0 ,0 ,1 ,1)
+      # the bus menus, then the headings
+      for column ,bus in enumerate(list__bus ,2):
+        number = bus["number"]
+        menu = self.menu_button("" ,[
+          ("disable bus" ,is__login and not bus["is__off"] ,lambda n=number: self.sound__bus_enable(n ,False))
+          ,("enable bus" ,is__login and bus["is__off"] ,lambda n=number: self.sound__bus_enable(n ,True))
+          ,("add bus to the right" ,is__login ,lambda n=number: self.sound__bus_add(n))
+          ,("delete bus" ,is__login ,lambda n=number: self.sound__bus_delete(n))
+        ] ,f"bus {number}" + ("" if is__login else ": the login account's window changes the buses"))
+        menu.set_halign(Gtk.Align.CENTER)
+        grid.attach(menu ,column ,0 ,1 ,1)
+      grid.attach(self.label("<b>row</b>" ,markup=True ,wrap=False) ,0 ,1 ,1 ,1)
       head = self.label("<b>grant</b>" ,markup=True ,wrap=False)
       head.set_halign(Gtk.Align.CENTER)
       head.set_tooltip_text(f"each row's grant switch for {end} ends, independent of the other matrix's: a child's,"
                             " set here by the window account; the top row's, the window account's self switch, for"
-                            " its own programs alone")
-      grid.attach(head ,1 ,0 ,1 ,1)
+                            " its own programs alone; the right button gives a menu")
+      grid.attach(head ,1 ,1 ,1 ,1)
       for column ,bus in enumerate(list__bus ,2):
-        title = self.label(f"<b>bus {bus['number']}\n{end}</b>" ,markup=True ,wrap=False)
+        is__off = bus["is__off"]
+        title = self.label(f"<b>{bus['number']}</b>" ,markup=True ,wrap=False ,dim=is__off)
         title.set_halign(Gtk.Align.CENTER)
-        title.set_justify(Gtk.Justification.CENTER)
-        title.set_tooltip_text(f"the {end} end of bus {bus['number']}")
-        grid.attach(title ,column ,0 ,1 ,1)
+        title.set_tooltip_text(f"the {end} end of bus {bus['number']}" + (", disabled: its connections kept, nothing passes"
+                                                                         " through it" if is__off else ""))
+        grid.attach(title ,column ,1 ,1 ,1)
 
-      map__row = {r["name"]: r for r in sound["list__row"]}
-      device = "@input" if end == "gather" else "@output"
       own = sound["list__row"][0]
+      kind__end = "source" if end == "gather" else "sink"
       list__row = [(own["name"] ,own)]
-      if device in map__row:
-        list__row.append((DEVICE__TITLE.get(device ,device) ,map__row[device]))
+      list__row += [(r["description"] or r["name"] ,r) for r in sound["list__row"][1:]
+                    if r["kind"] == "device" and any(m["permit"] == f"grant.{end}" and m["mark"] != "none" for m in r["list__mark"])]
       list__row += [(AccountTree.short_name(r["name"]) ,r) for r in sound["list__row"][1:] if r["kind"] == "account"]
       list__row += [(f"bus {bus['number']} {other}" ,{"kind": "bus" ,"name": bus["number"]}) for bus in list__bus]
 
-      i = 0
-      for i ,(text ,row) in enumerate(list__row ,1):
-        label = self.label(text ,wrap=False)
-        is__own = i == 1
+      for i ,(text ,row) in enumerate(list__row ,2):
+        is__own = i == 2
+        is__absent = row["kind"] == "device" and not row["is__present"]
+        label = self.label(text ,wrap=False ,dim=is__absent or (row["kind"] == "bus" and row["name"] in set__off))
+        if row["kind"] == "device":
+          label.set_tooltip_text(f"{row['name']}" + ("" if row["is__present"] else
+                                                     ": not on this system; its settings are kept"))
         if row["kind"] == "bus":
           if row["name"] in set__loop:
             label.add_css_class("account-tree-loop-label")
@@ -1270,12 +1371,12 @@ def build_window_class(Gtk ,GLib):
             # producers: this bus's broadcast to the column's gather; consumers: the column's broadcast to this bus's gather
             key = (row["name"] ,bus["number"]) if end == "gather" else (bus["number"] ,row["name"])
             link = map__link.get(key)
-            mark = "blank" if link is None else ("full" if sound["has__grant"] else "gray")
+            mark = "blank" if link is None else ("full" if sound["has__grant"] and not set(key) & set__off else "gray")
             check = Gtk.CheckButton(halign=Gtk.Align.CENTER)
             check.add_css_class("account-tree-loop" if link is not None and link["is__cycle"] else "account-tree-permit")
             check.set_active(mark == "full")
             check.set_inconsistent(mark == "gray")
-            check.set_sensitive(is__login)
+            check.set_sensitive(is__login and bus["number"] not in set__off and row["name"] not in set__off)
             loop = "; in a loop, so the hub does not make it" if link is not None and link["is__cycle"] else ""
             how = f"; click to {'unlink' if link else 'link'}" if is__login else "; set in the login account's window"
             check.set_tooltip_text(f"bus {key[0]} broadcast to bus {key[1]} gather: {'linked' if link else 'not linked'}{loop}{how}")
@@ -1284,48 +1385,144 @@ def build_window_class(Gtk ,GLib):
           continue
         grid.attach(label ,0 ,i ,1 ,1)
         marks = {m["permit"]: m["mark"] for m in row["list__mark"]}
-        list__cell = [(1 ,f"grant.{end}")] + [(column ,f"{bus['number']}.{end}") for column ,bus in enumerate(list__bus ,2)]
-        for column ,permit in list__cell:
+        list__cell = [(1 ,f"grant.{end}" ,None)] + [(column ,f"{bus['number']}.{end}" ,bus) for column ,bus in enumerate(list__bus ,2)]
+        for column ,permit ,bus in list__cell:
           mark = marks.get(permit ,"none")
           if mark == "none":
             grid.attach(Gtk.Label(label="") ,column ,i ,1 ,1)
             continue
-          is__grant = permit.startswith("grant.")
-          if is__own and is__grant:
-            # the window account's self switch, for its own programs alone
-            is__able = True
-            how = ""
-          elif is__own or row["kind"] == "device":
+          is__grant = bus is None
+          if row["kind"] == "device" or (is__own and not is__grant):
             is__able = is__login
-            how = "" if is__able else "; set from above"
           else:
             is__able = True
-            how = ""
+          if bus is not None and bus["is__off"]:
+            is__able = False
           check = Gtk.CheckButton(halign=Gtk.Align.CENTER)
           check.add_css_class("account-tree-grant" if is__grant else "account-tree-permit")
+          if is__grant and is__absent:
+            check.add_css_class("account-tree-absent")
           check.set_active(mark == "full")
           check.set_inconsistent(mark == "gray")
+          # a device not on this system cannot be granted sound; its switch can
+          # still be turned off, and its row deleted from the right button's
+          # menu, so the cell takes clicks, and a click that would grant it
+          # puts the panel back as it was
+          is__refused = is__grant and is__absent and mark == "blank"
           check.set_sensitive(is__able)
           symbol = SWITCH__SYMBOL if is__grant else MARK__SYMBOL
           verb = ("turn it on" if is__grant else "issue it") if mark == "blank" else ("turn it off" if is__grant else "revoke it")
+          name = row["description"] if row["kind"] == "device" else row["name"]
           if is__own and is__grant:
             check.set_tooltip_text(f"the self switch of {row['name']} for {end} ends, its own programs alone:"
                                    f" {'off' if mark == 'blank' else 'on'}{'' if mark != 'gray' else ', and the grant not carried'};"
                                    f" click to {verb}")
-            check.connect("toggled" ,lambda c ,m=mark: self.sound__own_toggle(f"self.{end}" ,m == "blank"))
+            toggle = lambda is__on: self.sound__own_toggle(f"self.{end}" ,is__on)
           else:
-            check.set_tooltip_text(f"{row['name']}  {permit}: {symbol[mark]}" + (f"; click to {verb}" if is__able else how))
-            check.connect("toggled" ,lambda c ,r=row ,p=permit ,m=mark: self.sound__permit_toggle(r ,{"permit": p ,"mark": m}))
+            where = ": not on this system, so it cannot be granted sound here" if is__absent and is__grant else ""
+            check.set_tooltip_text(f"{name}  {permit}: {symbol[mark]}{where}"
+                                   + (f"; click to {verb}" if is__able else "; set from above"))
+            toggle = lambda is__on ,r=row ,p=permit ,m=mark: self.sound__permit_set(r ,p ,is__on)
+          if is__refused:
+            check.connect("toggled" ,lambda c: GLib.idle_add(lambda: self.sound__fill() and False))
+          else:
+            check.connect("toggled" ,lambda c ,t=toggle ,m=mark: t(m == "blank"))
+          if is__grant and is__able:
+            self.right_menu__attach(check ,[
+              ("grant on" ,mark == "blank" and not is__absent ,lambda t=toggle: t(True))
+              ,("grant off" ,mark != "blank" ,lambda t=toggle: t(False))
+            ] + ([("delete row" ,True ,lambda r=row: self.sound__device_delete(r))] if is__absent else []))
           grid.attach(check ,column ,i ,1 ,1)
-
-      number = max((bus["number"] for bus in list__bus) ,default=0) + 1
-      make = Gtk.Button(label="+" ,halign=Gtk.Align.START)
-      make.set_sensitive(is__login)
-      make.set_tooltip_text(f"make bus {number}: a row at the bottom and a column at the right of both matrices"
-                            if is__login else "the login account makes the tree's buses")
-      make.connect("clicked" ,lambda b ,n=number: self.sound__bus_make(n))
-      grid.attach(make ,0 ,i + 1 ,1 ,1)
       return grid
+
+    def sound__volume(self ,sound ,is__login):
+      """
+      The signal producer volume panel: a row for each signal producer, the
+      rows of the producers' matrix in its order: the window account, each
+      source device, each child account, each bus's broadcast end. Each row
+      has mute; reset, to the volume as produced, 100 percent, and the limit
+      at the safe setting, 100 percent; the limit; the volume, which does not
+      pass the limit, the part of its slider above 100 percent, louder than
+      produced, shown red; and a VU bar for the signal's magnitude, not built
+      yet. A change is sent a moment after the slider stops, so dragging
+      does not send each step. The volume heard follows the slider
+      cubically, as the desktop's do. A limit that softens peaks rather than
+      cutting them is for a later day; for now it is the volume's ceiling.
+
+      Where each volume is set: an account's, on what its programs produce
+      as it reaches the hub; a source device's, on the device, as the
+      desktop sets it; a bus's, on its broadcast end.
+      """
+      grid = Gtk.Grid(column_spacing=PAD*2 ,row_spacing=PAD)
+      for column ,text in enumerate(("signal producer" ,"" ,"" ,"limit" ,"volume" ,"VU")):
+        grid.attach(self.label(f"<b>{text}</b>" ,markup=True ,wrap=False) ,column ,0 ,1 ,1)
+      own = sound["list__row"][0]
+      list__producer = [(own["name"] ,own ,True ,lambda v ,l ,m ,n=own["name"]: self.sound__account_volume_set(n ,v ,l ,m))]
+      for r in sound["list__row"][1:]:
+        if r["kind"] == "device" and any(m["permit"] == "grant.gather" and m["mark"] != "none" for m in r["list__mark"]):
+          list__producer.append((r["description"] ,r ,is__login and r["is__present"]
+                                 ,lambda v ,l ,m ,n=r["name"]: self.sound__device_volume_set(n ,v ,l ,m)))
+      for r in sound["list__row"][1:]:
+        if r["kind"] == "account":
+          list__producer.append((AccountTree.short_name(r["name"]) ,r ,True
+                                 ,lambda v ,l ,m ,n=r["name"]: self.sound__account_volume_set(n ,v ,l ,m)))
+      for bus in sound["list__bus"]:
+        list__producer.append((f"bus {bus['number']} broadcast" ,bus ,is__login and not bus["is__off"]
+                               ,lambda v ,l ,m ,n=bus["number"]: self.sound__volume_set(n ,v ,l ,m)))
+      for i ,(text ,producer ,is__able ,send__to) in enumerate(list__producer ,1):
+        self.volume__row(grid ,i ,text ,producer ,is__able ,send__to)
+      return grid
+
+    def volume__row(self ,grid ,i ,text ,producer ,is__able ,send__to):
+      "one row of the signal producer volume panel; send__to(volume ,limit ,is__mute) records a change"
+      grid.attach(self.label(text ,wrap=False ,dim=not is__able) ,0 ,i ,1 ,1)
+      mute = Gtk.ToggleButton(label="mute" ,active=producer["is__mute"])
+      reset = Gtk.Button(label="reset")
+      reset.set_tooltip_text("the volume as produced, 100%, and the limit at the safe setting, 100%")
+      limit = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL ,0 ,200 ,1)
+      volume = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL ,0 ,200 ,1)
+      for scale ,value in ((limit ,producer["limit__percent"]) ,(volume ,producer["volume__percent"])):
+        scale.set_value(value)
+        scale.set_size_request(180 ,-1)
+        scale.set_draw_value(True)
+        scale.set_value_pos(Gtk.PositionType.RIGHT)
+        scale.add_mark(100 ,Gtk.PositionType.BOTTOM ,None)
+      volume.add_css_class("account-tree-volume")
+      limit.set_tooltip_text("the limit: the volume does not pass it; a limit that softens peaks is not built yet")
+      volume.set_tooltip_text("the volume, in percent of the signal as produced; above 100, red, it is louder than produced")
+      meter = Gtk.LevelBar(min_value=0 ,max_value=1 ,value=0)
+      meter.set_size_request(120 ,-1)
+      meter.set_sensitive(False)
+      meter.set_tooltip_text("the signal's magnitude: not built yet")
+      for w in (mute ,reset ,limit ,volume):
+        w.set_sensitive(is__able)
+      state = {"timer": None}
+      def send():
+        state["timer"] = None
+        send__to(int(volume.get_value()) ,int(limit.get_value()) ,mute.get_active())
+        return False
+      def later():
+        if state["timer"] is not None:
+          GLib.source_remove(state["timer"])
+        state["timer"] = GLib.timeout_add(500 ,send)
+      def volume_changed(scale):
+        if scale.get_value() > limit.get_value():
+          scale.set_value(limit.get_value())
+        later()
+      def limit_changed(scale):
+        if volume.get_value() > scale.get_value():
+          volume.set_value(scale.get_value())
+        later()
+      def reset_clicked(_):
+        limit.set_value(100)
+        volume.set_value(100)
+        later()
+      volume.connect("value-changed" ,volume_changed)
+      limit.connect("value-changed" ,limit_changed)
+      mute.connect("toggled" ,lambda b: send())
+      reset.connect("clicked" ,reset_clicked)
+      for column ,w in enumerate((mute ,reset ,limit ,volume ,meter) ,1):
+        grid.attach(w ,column ,i ,1 ,1)
 
     def sound__link_toggle(self ,key ,is__issue):
       number__from ,number__to = key
@@ -1367,18 +1564,48 @@ def build_window_class(Gtk ,GLib):
       reset.connect("clicked" ,lambda b: self.sound__connection_set(None))
       box.append(self.row([save ,reset] ,is__expand=False))
 
-    def sound__permit_toggle(self ,row ,mark):
-      is__issue = mark["mark"] == "blank"
-      name ,permit = row["name"] ,mark["permit"]
+    def sound__permit_set(self ,row ,permit ,is__issue):
+      "issue or revoke a permit or a grant switch of an account's row, or set a device row"
+      name = row["name"]
+      title = row["description"] if row["kind"] == "device" else name
       if permit.startswith("grant"):
-        what = f"turn the {permit} switch of {name} {'on' if is__issue else 'off'}"
+        what = f"turn the {permit} switch of {title} {'on' if is__issue else 'off'}"
       else:
-        what = f"{'issue' if is__issue else 'revoke'} the permit {permit} of {name}"
+        what = f"{'issue' if is__issue else 'revoke'} the permit {permit} of {title}"
       if row["kind"] == "device":
-        self.request(what ,composer.sound_device_issue ,name ,"grant" if permit.startswith("grant.") else permit ,is__issue)
+        self.request(what ,composer.sound_device_issue ,name ,"grant" if permit.startswith("grant") else permit ,is__issue)
       else:
         self.request(what ,composer.sound_permit_issue ,name ,permit ,is__issue)
       GLib.idle_add(lambda: self.sound__fill() and False)
+
+    def sound__device_delete(self ,row):
+      self.request(f"delete the device row {row['description']}" ,composer.sound_device_delete ,row["name"])
+      GLib.idle_add(lambda: self.sound__fill() and False)
+
+    def sound__bus_add(self ,after):
+      self.request(f"add a bus right of bus {after}" ,composer.sound_bus_add ,after)
+      GLib.idle_add(lambda: self.sound__fill() and False)
+
+    def sound__bus_enable(self ,number ,is__on):
+      self.request(f"{'enable' if is__on else 'disable'} bus {number}" ,composer.sound_bus_enable ,number ,is__on)
+      GLib.idle_add(lambda: self.sound__fill() and False)
+
+    def sound__bus_delete(self ,number):
+      self.request(f"delete bus {number}" ,composer.sound_bus_remove ,number)
+      GLib.idle_add(lambda: self.sound__fill() and False)
+
+    def sound__bus_renumber(self):
+      self.request("renumber the buses" ,composer.sound_bus_renumber)
+      GLib.idle_add(lambda: self.sound__fill() and False)
+
+    def sound__volume_set(self ,number ,volume ,limit ,is__mute):
+      self.request(f"set the volume of bus {number}" ,composer.sound_bus_volume_set ,number ,volume ,limit ,is__mute)
+
+    def sound__account_volume_set(self ,name ,volume ,limit ,is__mute):
+      self.request(f"set the volume of {name}" ,composer.sound_account_volume_set ,name ,volume ,limit ,is__mute)
+
+    def sound__device_volume_set(self ,node_name ,volume ,limit ,is__mute):
+      self.request(f"set the volume of {node_name}" ,composer.sound_device_volume_set ,node_name ,volume ,limit ,is__mute)
 
     def sound__connection_set(self ,text):
       name = self.window_account.name
@@ -1386,10 +1613,6 @@ def build_window_class(Gtk ,GLib):
       # a refused table stays in the panel as typed, to be corrected
       if self.request(what ,composer.sound_connection_set ,name ,text) is not None:
         self.sound__fill(is__edit_kept=False)
-
-    def sound__bus_make(self ,number):
-      self.request(f"make bus {number}" ,composer.sound_bus_make ,number)
-      GLib.idle_add(lambda: self.sound__fill() and False)
 
     def sound__focus(self):
       "open the Sound window, as the Make window's sound kind asks"

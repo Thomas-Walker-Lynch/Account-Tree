@@ -22,7 +22,7 @@ person's account, which the gate learns from the kernel as its real uid.
   sound_own_set       ask to turn an account's master or self switch on or off
   sound_connection_set   ask to replace a connection table; with text None,
                       to put the default one back
-  sound_bus_make      ask to make a bus
+  sound_bus_add       ask to add a bus, and the other bus requests
   sound_bus_remove    ask to remove a bus
   sound_route_show    ask what this account's router is to do
   list__done          what the interpreter reported doing, from a request's output
@@ -228,9 +228,9 @@ def sound_permit_issue(account_name ,permit ,is__issue):
 
 def sound_device_issue(device ,permit ,is__issue):
   """
-  Ask to set the device's row, @output or @input: with permit grant its
-  switch, or put it on a bus end, as 1.broadcast; with is__issue False, the
-  reverse. Returns output. Raises RequestError.
+  Ask to set a device row, the device by its node name: with permit grant
+  its switch, or put it on a bus end, as 1.broadcast; with is__issue False,
+  the reverse. Returns output. Raises RequestError.
   """
   operation = "sound_device_issue" if is__issue else "sound_device_revoke"
   return request(f"the request to {'set' if is__issue else 'clear'} {permit} of {device}" ,operation ,[device ,permit])[1]
@@ -253,9 +253,41 @@ def sound_connection_set(account_name ,text):
     return request(f"the request to reset the connection table of {account_name}" ,"sound_connection_reset" ,[account_name])[1]
   return request(f"the request to set the connection table of {account_name}" ,"sound_connection_set" ,[account_name ,text])[1]
 
-def sound_bus_make(bus__number):
-  "Ask to make bus bus__number of this account's tree. Returns output. Raises RequestError."
-  return request(f"the request to make bus {bus__number}" ,"sound_bus_make" ,[bus__number])[1]
+def sound_bus_add(after):
+  "Ask to add a bus right of bus after, or at the right end for 0. Returns output. Raises RequestError."
+  return request("the request to add a bus" ,"sound_bus_add" ,[after])[1]
+
+def sound_bus_enable(bus__number ,is__on):
+  "Ask to enable bus bus__number, or with is__on False disable it. Returns output. Raises RequestError."
+  operation = "sound_bus_enable" if is__on else "sound_bus_disable"
+  return request(f"the request to {'enable' if is__on else 'disable'} bus {bus__number}" ,operation ,[bus__number])[1]
+
+def sound_bus_renumber():
+  "Ask to number the buses 1, 2, 3 from left to right. Returns output. Raises RequestError."
+  return request("the request to renumber the buses" ,"sound_bus_renumber" ,[])[1]
+
+def sound_bus_volume_set(bus__number ,volume__percent ,limit__percent ,is__mute):
+  "Ask to set the broadcast volume of bus bus__number. Returns output. Raises RequestError."
+  return request(f"the request to set the volume of bus {bus__number}" ,"sound_bus_volume_set"
+                 ,[bus__number ,volume__percent ,limit__percent ,is__mute])[1]
+
+def sound_account_volume_set(account_name ,volume__percent ,limit__percent ,is__mute):
+  "Ask to set the volume of what account_name's programs produce. Returns output. Raises RequestError."
+  return request(f"the request to set the volume of {account_name}" ,"sound_account_volume_set"
+                 ,[account_name ,volume__percent ,limit__percent ,is__mute])[1]
+
+def sound_device_volume_set(device ,volume__percent ,limit__percent ,is__mute):
+  "Ask to set the volume of a source device. Returns output. Raises RequestError."
+  return request(f"the request to set the volume of {device}" ,"sound_device_volume_set"
+                 ,[device ,volume__percent ,limit__percent ,is__mute])[1]
+
+def sound_device_delete(device):
+  "Ask to delete the device row device, its device not on this system. Returns output. Raises RequestError."
+  return request(f"the request to delete the device row {device}" ,"sound_device_delete" ,[device])[1]
+
+def sound_device_report(list__device_report):
+  "Report the devices of this hub's PipeWire. Returns output. Raises RequestError."
+  return request("the request to record the devices" ,"sound_device_report" ,[list__device_report])[1]
 
 def sound_bus_remove(bus__number):
   "Ask to remove bus bus__number of this account's tree. Returns output. Raises RequestError."

@@ -89,7 +89,7 @@ Access functions return what they find:
   list__grant        the grants the system has issued
 """
 
-import os ,re ,sqlite3 ,subprocess
+import json ,os ,re ,sqlite3 ,subprocess
 from pathlib import Path
 
 import Database
@@ -103,32 +103,39 @@ from System import open_system_database
 RESOURCE = "sound"
 END__GATHER ,END__BROADCAST = "gather" ,"broadcast"
 LIST__END = (END__GATHER ,END__BROADCAST)
-LIST__DEVICE = ("@output" ,"@input")
+LIST__DEVICE = ("@output" ,"@input")     # the chosen output and input of versions 2 to 5
+DEVICE__KIND_END = {"sink": "broadcast" ,"source": "gather"}     # a device row's end, by its kind
 GRANT = "grant"     # as a permit, grant.<end>: the grant switch for an end
 MASTER ,SELF = "master" ,"self"     # an account's own switches, master.<end> and self.<end>
 LIST__OWN = (MASTER ,SELF)
 MARK__BLANK ,MARK__GRAY ,MARK__FULL = "blank" ,"gray" ,"full"
-MARK__NONE = "none"     # a cell that cannot be set, as @output on a gather end
+MARK__NONE = "none"     # a cell that cannot be set, as a sink's on a gather end
 KIND__PROGRAM ,KIND__DEVICE ,KIND__COMMENT = "program" ,"device" ,"comment"
 BUS_NUMBER__MAX = 999
 DEPTH_MAX = 64
 DIRPA__BUS = Path("/run/Account-Tree/bus")
+DIRPA__DEVICE = Path("/run/Account-Tree/device")     # the devices the hub has now, as its router reports them
+VOLUME__PERCENT__DEFAULT = 100     # a bus's broadcast volume: as gathered
+LIMIT__PERCENT__DEFAULT = 100      # the volume's limit, the safe setting reset gives
+VOLUME__PERCENT__MAX = 200
+TEXT__LENGTH_MAX = 256             # of a device's node name and description
 
-# the buses configure makes: @output plays bus 1's broadcast end, and @input
-# gives the microphone to bus 2's gather end
+# the buses configure makes; the hub's default sink is put on bus 1's
+# broadcast end, and its default source on bus 2's gather end, when its router
+# first reports its devices
 LIST__BUS__DEFAULT = (1 ,2)
 
 # a device's end, for now: @output plays what a broadcast end carries, and
 # @input gives the microphone to a gather end
 DEVICE__END = {"@output": "broadcast" ,"@input": "gather"}
 # a tree's sound records are in this version; see sound_tree_version
-TREE_VERSION = 5
+TREE_VERSION = 6
 
 # every account's default table, the login account's too
 TEXT__CONNECTION__DEFAULT = """\
-# every program that plays goes to bus 1, which @output plays
+# every program that plays goes to bus 1
 gather     1    .*
-# these programs hear bus 2, which @input gives the microphone
+# these programs hear bus 2, where the microphone is
 broadcast  2    firefox|chromium|chrome|zoom
 """
 
@@ -253,17 +260,72 @@ def has__table(storage_db ,account):
 # --------------------------------------------------------------------------------
 # buses
 
+def bus__default(number):
+  return {"number": number ,"is__off": False ,"volume__percent": VOLUME__PERCENT__DEFAULT
+          ,"limit__percent": LIMIT__PERCENT__DEFAULT ,"is__mute": False}
+
 def list__bus(storage_db ,login):
   """
-  The buses of login's tree, as dictionaries of number; the default buses
-  when sound is not configured for the tree yet, as setting its first
-  switch or permit makes them.
+  The buses of login's tree, in their order in the matrices, as
+  dictionaries of number, is__off, volume__percent, limit__percent and
+  is__mute; the default buses when sound is not configured for the tree
+  yet, as setting its first switch or permit makes them.
   """
   if not is__configured(storage_db ,login):
-    return [{"number": n} for n in LIST__BUS__DEFAULT]
-  return [{"number": r["bus__number"]}
-          for r in rows(storage_db ,"SELECT bus__number FROM sound_bus WHERE login__database_uid = ? ORDER BY bus__number"
-                        ,(login["database_uid"],))]
+    return [bus__default(n) for n in LIST__BUS__DEFAULT]
+  result = []
+  for r in rows(storage_db ,"""
+      SELECT b.bus__number ,o.bus__number IS NOT NULL AS is__off ,v.volume__percent ,v.limit__percent ,v.is__mute
+      FROM sound_bus b
+      LEFT JOIN sound_bus_position p ON p.login__database_uid = b.login__database_uid AND p.bus__number = b.bus__number
+      LEFT JOIN sound_bus_off o ON o.login__database_uid = b.login__database_uid AND o.bus__number = b.bus__number
+      LEFT JOIN sound_bus_volume v ON v.login__database_uid = b.login__database_uid AND v.bus__number = b.bus__number
+      WHERE b.login__database_uid = ?
+      ORDER BY p.position IS NULL ,p.position ,b.bus__number""" ,(login["database_uid"],)):
+    bus = bus__default(r["bus__number"])
+    bus["is__off"] = bool(r["is__off"])
+    if r["volume__percent"] is not None:
+      bus.update(volume__percent=r["volume__percent"] ,limit__percent=r["limit__percent"] ,is__mute=bool(r["is__mute"]))
+    result.append(bus)
+  return result
+
+def bus__is_off(storage_db ,login ,number):
+  return row(storage_db ,"SELECT 1 FROM sound_bus_off WHERE login__database_uid = ? AND bus__number = ?"
+             ,(login["database_uid"] ,number)) is not None
+
+def bus_number__next(storage_db ,login):
+  """
+  The number a bus added to login's tree is given: one past the highest
+  number in use or retired, so a deleted bus's number is not given again
+  until the buses are renumbered.
+  """
+  if not is__configured(storage_db ,login):
+    return max(LIST__BUS__DEFAULT) + 1
+  r = row(storage_db ,"""
+      SELECT max(n) AS n FROM (SELECT bus__number AS n FROM sound_bus WHERE login__database_uid = ?
+                               UNION SELECT bus__number FROM sound_bus_retired WHERE login__database_uid = ?)"""
+          ,(login["database_uid"] ,login["database_uid"]))
+  return (r["n"] or 0) + 1
+
+def volume__default():
+  return {"volume__percent": VOLUME__PERCENT__DEFAULT ,"limit__percent": LIMIT__PERCENT__DEFAULT ,"is__mute": False}
+
+def volume__of(r):
+  "the volume of a row of a volume table, or the default for None"
+  if r is None: return volume__default()
+  return {"volume__percent": r["volume__percent"] ,"limit__percent": r["limit__percent"] ,"is__mute": bool(r["is__mute"])}
+
+def account__volume(storage_db ,account):
+  return volume__of(row(storage_db ,"SELECT * FROM sound_account_volume WHERE database_uid = ?" ,(account["database_uid"],)))
+
+def device_row__volume(storage_db ,login ,node_name):
+  return volume__of(row(storage_db ,"SELECT * FROM sound_device_row_volume WHERE login__database_uid = ? AND node_name = ?"
+                        ,(login["database_uid"] ,node_name)))
+
+def volume__problem(volume ,limit):
+  if not (type(volume) is int and type(limit) is int and 0 <= volume <= VOLUME__PERCENT__MAX and 0 <= limit <= VOLUME__PERCENT__MAX):
+    return [f"a volume and its limit are from 0 to {VOLUME__PERCENT__MAX} percent"]
+  return []
 
 def bus__find(list__bus_ ,token):
   "the bus of list__bus_ whose number token is, or None"
@@ -296,9 +358,9 @@ def permit__parse(text):
     return ("grant" ,None ,end)
   if dot and number.isdigit() and not number.startswith("0") and end in LIST__END:
     return ("bus" ,int(number) ,end)
-  if text in LIST__DEVICE:
-    raise ValueError(f"a device is a row of its own: it is put on a bus end in the login account's window,"
-                     f" or with sound device issue {text} <bus> {DEVICE__END[text]}")
+  if text.startswith("@"):
+    raise ValueError("a device is a row of its own: it is put on a bus end in the login account's window,"
+                     " or with sound device issue <device> <bus> <end>")
   raise ValueError(f"the permit {text!r} is neither grant.gather, grant.broadcast, <bus number>.gather"
                    " nor <bus number>.broadcast")
 
@@ -365,9 +427,13 @@ def is__active(system_db ,storage_db ,account ,login_name ,end):
   return is__own_on(storage_db ,account ,SELF ,end) and is__carried(system_db ,storage_db ,account ,login_name ,end)
 
 def is__in_force(system_db ,storage_db ,account ,permit ,login_name):
-  "whether account holds the bus end permit and its own programs have the grant for that end"
-  _ ,_ ,end = permit__parse(permit)
-  return holds__permit(storage_db ,account ,permit) and is__active(system_db ,storage_db ,account ,login_name ,end)
+  """
+  Whether account holds the bus end permit, its own programs have the grant
+  for that end, and the bus is not disabled.
+  """
+  _ ,number ,end = permit__parse(permit)
+  return (holds__permit(storage_db ,account ,permit) and is__active(system_db ,storage_db ,account ,login_name ,end)
+          and not bus__is_off(storage_db ,login__of(storage_db ,account) ,number))
 
 def mark__of(system_db ,storage_db ,account ,permit ,login_name):
   """
@@ -421,24 +487,76 @@ def permit_issue__problem(storage_db ,asking ,account ,permit):
     list__problem.append(f"the tree has no bus {number}")
   return list__problem
 
-# ---- devices, rows of the login account's matrix
+# ---- devices, rows of every window's matrices
 
-def device__has_switch(storage_db ,login ,device):
-  return row(storage_db ,"SELECT 1 FROM sound_device_switch WHERE login__database_uid = ? AND device = ?"
-             ,(login["database_uid"] ,device)) is not None
+def list__device_row(storage_db ,login):
+  """
+  The device rows of login's tree, collected from every system its storage
+  was plugged into: dictionaries of node_name, kind and description, by
+  description.
+  """
+  return [{"node_name": r["node_name"] ,"kind": r["kind"] ,"description": r["description"]}
+          for r in rows(storage_db ,"SELECT * FROM sound_device_row WHERE login__database_uid = ? ORDER BY description ,node_name"
+                        ,(login["database_uid"],))]
 
-def device__holds(storage_db ,login ,device ,permit):
-  "whether the device's switch is on, for the permit grant, or the device is on the bus end"
+def device_row__find(storage_db ,login ,node_name):
+  for device in list__device_row(storage_db ,login):
+    if device["node_name"] == node_name: return device
+  return None
+
+def fpa__present(storage_db ,login):
+  "the file of the devices the hub of login's tree has now, named for the storage and the tree"
+  return DIRPA__DEVICE / f"{uuid__of(storage_db)}-{login['database_uid']}"
+
+def set__present(storage_db ,login):
+  """
+  The node names of the devices the hub of login's tree has on this system
+  now, as its router last reported them; empty when it has reported none.
+  """
+  try:
+    return set(json.loads(fpa__present(storage_db ,login).read_text(encoding="utf-8")))
+  except (OSError ,ValueError ,TypeError):
+    return set()
+
+def device_row__is_on(storage_db ,login ,node_name):
+  return row(storage_db ,"SELECT 1 FROM sound_device_row_on WHERE login__database_uid = ? AND node_name = ?"
+             ,(login["database_uid"] ,node_name)) is not None
+
+def device_row__holds(storage_db ,login ,device ,permit):
+  "whether the device's switch is on, for a grant permit, or the device is on the bus end"
   kind ,number ,end = permit__parse(permit)
   if kind == "grant":
-    return device__has_switch(storage_db ,login ,device)
-  return row(storage_db ,"SELECT 1 FROM sound_device_bus_end WHERE login__database_uid = ? AND device = ?"
-             " AND bus__number = ? AND bus_end = ?" ,(login["database_uid"] ,device ,number ,end)) is not None
+    return device_row__is_on(storage_db ,login ,device["node_name"])
+  return row(storage_db ,"SELECT 1 FROM sound_device_row_bus_end WHERE login__database_uid = ? AND node_name = ?"
+             " AND bus__number = ? AND bus_end = ?" ,(login["database_uid"] ,device["node_name"] ,number ,end)) is not None
 
-def device__is_active(system_db ,storage_db ,login ,device ,login_name):
-  "whether a device's row is active: the login account carrying the grant for the device's end, and its switch on"
-  return (is__carried(system_db ,storage_db ,login ,login_name ,DEVICE__END[device])
-          and device__has_switch(storage_db ,login ,device))
+def device_row__is_active(system_db ,storage_db ,login ,device ,login_name ,set__present_):
+  """
+  Whether a device's row is active: the device on this system, its switch
+  on, and the login account carrying the grant for the device's end.
+  """
+  return (device["node_name"] in set__present_ and device_row__is_on(storage_db ,login ,device["node_name"])
+          and is__carried(system_db ,storage_db ,login ,login_name ,DEVICE__KIND_END[device["kind"]]))
+
+def device_row__mark(system_db ,storage_db ,login ,device ,permit ,login_name ,set__present_):
+  "the mark of a device's cell; a column of the other end is none"
+  kind ,number ,end = permit__parse(permit)
+  if end != DEVICE__KIND_END[device["kind"]]:
+    return MARK__NONE
+  if not device_row__holds(storage_db ,login ,device ,permit):
+    return MARK__BLANK
+  is__full = device_row__is_active(system_db ,storage_db ,login ,device ,login_name ,set__present_)
+  if kind == "bus" and bus__is_off(storage_db ,login ,number):
+    is__full = False
+  return MARK__FULL if is__full else MARK__GRAY
+
+def device_text__problem(text ,what):
+  "why text cannot be a device's node name or description, or None"
+  if not text or len(text) > TEXT__LENGTH_MAX:
+    return f"a device's {what} is from 1 to {TEXT__LENGTH_MAX} characters"
+  if any(ord(c) < 0x20 or ord(c) == 0x7F for c in text):
+    return f"a device's {what} holds no control character"
+  return None
 
 def own_set__problem(storage_db ,asking ,account ,switch):
   "the problems with asking turning one of account's own switches on or off: it is asking, or below it"
@@ -449,15 +567,6 @@ def own_set__problem(storage_db ,asking ,account ,switch):
   if account["database_uid"] != asking["database_uid"] and not is__below(storage_db ,account ,asking):
     return [f"{account['name']} is neither {asking['name']} nor below it"]
   return []
-
-def device__mark(system_db ,storage_db ,login ,device ,permit ,login_name):
-  "the mark of a device's cell; a column of the other end is none"
-  kind ,_ ,end = permit__parse(permit)
-  if end != DEVICE__END[device]:
-    return MARK__NONE
-  if not device__holds(storage_db ,login ,device ,permit):
-    return MARK__BLANK
-  return MARK__FULL if device__is_active(system_db ,storage_db ,login ,device ,login_name) else MARK__GRAY
 
 # ---- links between buses
 
@@ -496,24 +605,52 @@ def bus_link__problem(storage_db ,asking ,number__from ,number__to):
   return [f"the tree has no bus {n}" for n in dict.fromkeys((number__from ,number__to))
           if type(n) is not int or bus__find(list__bus_ ,str(n)) is None]
 
-def device_issue__problem(storage_db ,asking ,device ,permit):
-  "the problems with asking setting the device's switch, or putting it on a bus end or taking it off"
-  if device not in LIST__DEVICE:
-    return [f"{device!r} is not a device; the devices are {' and '.join(LIST__DEVICE)}"]
+def device_issue__problem(storage_db ,asking ,node_name ,permit ,is__issue=None):
+  """
+  The problems with asking setting a device row's switch, or putting the
+  device on a bus end or taking it off. Its switch is not turned on while
+  the device is not on this system.
+  """
   if not is__login(asking):
     return ["the devices belong to the login account, and only it sets them"]
-  if permit == GRANT or permit == f"{GRANT}.{DEVICE__END[device]}":
-    return []
+  device = device_row__find(storage_db ,asking ,node_name)
+  if device is None:
+    return [f"the tree has no device row {node_name}"]
   try:
     kind ,number ,end = permit__parse(permit)
   except ValueError as error:
     return [str(error)]
-  list__problem = []
-  if end != DEVICE__END[device]:
-    list__problem.append(f"{device} is put on {DEVICE__END[device]} ends; on a {end} end it would be a monitor,"
-                         " which is not built yet")
+  device_end = DEVICE__KIND_END[device["kind"]]
+  if end is not None and end != device_end:
+    return [f"{device['description']} is a {device['kind']}, on {device_end} ends"]
+  if kind == "grant":
+    if is__issue and node_name not in set__present(storage_db ,asking):
+      return [f"{device['description']} is not on this system, so it cannot be granted sound"]
+    return []
   if bus__find(list__bus(storage_db ,asking) ,str(number)) is None:
-    list__problem.append(f"the tree has no bus {number}")
+    return [f"the tree has no bus {number}"]
+  return []
+
+def device_delete__problem(storage_db ,asking ,node_name):
+  "the problems with asking deleting a device row: only of a device not on this system"
+  if not is__login(asking):
+    return ["the devices belong to the login account, and only it deletes their rows"]
+  device = device_row__find(storage_db ,asking ,node_name)
+  if device is None:
+    return [f"the tree has no device row {node_name}"]
+  if node_name in set__present(storage_db ,asking):
+    return [f"{device['description']} is on this system; a device row is deleted only when its device is not"]
+  return []
+
+def device_report__problem(list__report):
+  "the problems with a list of devices reported by a hub's router"
+  list__problem = []
+  for device in list__report:
+    for key ,what in (("node_name" ,"node name") ,("description" ,"description")):
+      problem = device_text__problem(device.get(key ,"") ,what)
+      if problem: list__problem.append(f"{device.get('node_name')!r}: {problem}")
+    if device.get("kind") not in DEVICE__KIND_END:
+      list__problem.append(f"{device.get('node_name')!r}: a device is a sink or a source")
   return list__problem
 
 
@@ -616,32 +753,12 @@ def connection_set__problem(storage_db ,asking ,account ,text):
   return connection__parse(text ,list__bus(storage_db ,login) ,is__login(account))[1]
 
 
-def bus_make__problem(storage_db ,asking ,number):
-  "the problems with asking making bus number"
-  if not is__login(asking):
-    return ["only the login account makes its tree's buses"]
-  if type(number) is not int or not 0 < number <= BUS_NUMBER__MAX:
-    return [f"a bus number is from 1 to {BUS_NUMBER__MAX}"]
-  # the default buses, when the tree has none yet, are the ones configure makes
-  if bus__find(list__bus(storage_db ,asking) ,str(number)) is not None:
-    return [f"the tree has bus {number} already"]
-  return []
-
-def bus_number__next(list__bus_):
-  "the number the next bus made is given: one past the highest"
-  return max((bus["number"] for bus in list__bus_) ,default=0) + 1
-
 def bus_remove__problem(system_db ,storage_db ,asking ,number):
   "the problems with asking removing bus number"
   if not is__login(asking):
     return ["only the login account removes its tree's buses"]
   if not is__configured(storage_db ,asking) or bus__find(list__bus(storage_db ,asking) ,str(number)) is None:
     return [f"the tree has no bus {number}"]
-  database_uuid = uuid__of(storage_db)
-  list__naming = [system_name__of(system_db ,database_uuid ,a) for a in list__tree(storage_db ,asking)
-                  if any(line["bus__number"] == number for line in list__line(storage_db ,a))]
-  if list__naming:
-    return [f"bus {number} is named in the connection tables of {', '.join(list__naming)}; move or delete those lines first"]
   return []
 
 
@@ -659,16 +776,22 @@ def sound__show(system_db ,storage_db ,account):
   list__bus_ = list__bus(storage_db ,login)
   list__permit_ = list__permit(list__bus_)
   list__tree_ = list__tree(storage_db ,login)
+  list__device = list__device_row(storage_db ,login)
+  set__present_ = set__present(storage_db ,login)
   def holder(permit):
     "the accounts and the devices on a bus end"
     return ([system_name__of(system_db ,database_uuid ,a) for a in list__tree_ if holds__permit(storage_db ,a ,permit)]
-            + [d for d in LIST__DEVICE if device__holds(storage_db ,login ,d ,permit)])
+            + [d["description"] for d in list__device
+               if permit.endswith(DEVICE__KIND_END[d["kind"]]) and device_row__holds(storage_db ,login ,d ,permit)])
   def row__account(a):
-    return {"name": system_name__of(system_db ,database_uuid ,a) ,"kind": "account"
+    return {"name": system_name__of(system_db ,database_uuid ,a) ,"kind": "account" ,"description": ""
+            ,"is__present": True ,**account__volume(storage_db ,a)
             ,"list__mark": [{"permit": p ,"mark": mark__of(system_db ,storage_db ,a ,p ,login_name)} for p in list__permit_]}
   def row__device(d):
-    return {"name": d ,"kind": "device"
-            ,"list__mark": [{"permit": p ,"mark": device__mark(system_db ,storage_db ,login ,d ,p ,login_name)} for p in list__permit_]}
+    return {"name": d["node_name"] ,"kind": "device" ,"description": d["description"]
+            ,"is__present": d["node_name"] in set__present_ ,**device_row__volume(storage_db ,login ,d["node_name"])
+            ,"list__mark": [{"permit": p ,"mark": device_row__mark(system_db ,storage_db ,login ,d ,p ,login_name ,set__present_)}
+                            for p in list__permit_]}
   list__link_ = list__bus_link(storage_db ,login)
   set__cycle_ = set__cycle(list__link_)
   # every window has the same form: the window account's row, the devices,
@@ -679,7 +802,7 @@ def sound__show(system_db ,storage_db ,account):
   # programs: off, blank; on and the grant carried, full; on and not, gray
   map__own = {f"{GRANT}.{end}": mark__own(system_db ,storage_db ,account ,login_name ,end) for end in LIST__END}
   own["list__mark"] = [{"permit": m["permit"] ,"mark": map__own.get(m["permit"] ,m["mark"])} for m in own["list__mark"]]
-  list__row = [own] + [row__device(d) for d in LIST__DEVICE]
+  list__row = [own] + [row__device(d) for d in list__device]
   list__row += [row__account(a) for a in list__child(storage_db ,account)]
   return {
     "login": login_name
@@ -687,7 +810,7 @@ def sound__show(system_db ,storage_db ,account):
     ,"list__master": [{"end": end ,"is__reached": is__reached(system_db ,storage_db ,account ,login_name ,end)
                        ,"is__on": is__own_on(storage_db ,account ,MASTER ,end)} for end in LIST__END]
     ,"is__configured": is__configured(storage_db ,login)
-    ,"list__bus": [{"number": bus["number"]
+    ,"list__bus": [{**bus
                     ,"list__gather": holder(f"{bus['number']}.gather")
                     ,"list__broadcast": holder(f"{bus['number']}.broadcast")} for bus in list__bus_]
     ,"list__row": list__row
@@ -732,8 +855,10 @@ def route__show(system_db ,storage_db ,account):
   login = login__of(storage_db ,account)
   database_uuid = uuid__of(storage_db)
   login_name = system_name__of(system_db ,database_uuid ,login)
-  # with no grant held, nothing is in force, and the hub makes no bus
-  list__bus_ = list__bus(storage_db ,login) if is__configured(storage_db ,login) and has__grant(system_db ,login_name) else []
+  # with no grant held, nothing is in force, and the hub makes no bus; a
+  # disabled bus is not made
+  list__bus_ = ([bus for bus in list__bus(storage_db ,login) if not bus["is__off"]]
+                if is__configured(storage_db ,login) and has__grant(system_db ,login_name) else [])
   is__hub = is__login(account)
   name = system_name__of(system_db ,database_uuid ,account)
   def in_force(a ,permit):
@@ -742,19 +867,33 @@ def route__show(system_db ,storage_db ,account):
   list__device = []
   list__bus_link_ = []
   # the account's program lines in force; the hub's own programs are linked
-  # to its buses within the hub, another account's through its FIFOs
-  for line in list__line(storage_db ,account):
-    if line["endpoint__kind"] == KIND__PROGRAM and in_force(account ,f"{line['bus__number']}.{line['end']}"):
-      list__line_.append({"end": line["end"] ,"bus__number": line["bus__number"] ,"pattern": line["endpoint"]})
+  # to its buses within the hub, another account's through its FIFOs. A
+  # table that names no program leaves the matrix to say it all: every
+  # program goes to each bus end the account has in force
+  list__program = [line for line in list__line(storage_db ,account) if line["endpoint__kind"] == KIND__PROGRAM]
+  if list__program:
+    for line in list__program:
+      if in_force(account ,f"{line['bus__number']}.{line['end']}"):
+        list__line_.append({"end": line["end"] ,"bus__number": line["bus__number"] ,"pattern": line["endpoint"]
+                            ,"is__every": False})
+  else:
+    for end in LIST__END:
+      for bus in list__bus_:
+        if in_force(account ,f"{bus['number']}.{end}"):
+          list__line_.append({"end": end ,"bus__number": bus["number"] ,"pattern": ".*" ,"is__every": True})
   if is__hub:
-    # each device on each bus end, while its row is active
+    # each device on each bus end, while its row's switch is on and the
+    # login account carries the grant for its end; the router links those
+    # of its devices that are on this system
     if list__bus_:
-      for device in LIST__DEVICE:
-        if not device__is_active(system_db ,storage_db ,login ,device ,login_name): continue
-        for r in rows(storage_db ,"SELECT * FROM sound_device_bus_end WHERE login__database_uid = ? AND device = ?"
-                      " ORDER BY bus__number ,bus_end" ,(login["database_uid"] ,device)):
-          if r["bus_end"] == DEVICE__END[device] and bus__find(list__bus_ ,str(r["bus__number"])) is not None:
-            list__device.append({"device": device ,"bus__number": r["bus__number"] ,"end": r["bus_end"]})
+      for device in list__device_row(storage_db ,login):
+        end = DEVICE__KIND_END[device["kind"]]
+        if not device_row__is_on(storage_db ,login ,device["node_name"]): continue
+        if not is__carried(system_db ,storage_db ,login ,login_name ,end): continue
+        for r in rows(storage_db ,"SELECT bus__number FROM sound_device_row_bus_end WHERE login__database_uid = ?"
+                      " AND node_name = ? AND bus_end = ? ORDER BY bus__number" ,(login["database_uid"] ,device["node_name"] ,end)):
+          if bus__find(list__bus_ ,str(r["bus__number"])) is not None:
+            list__device.append({"device": device["node_name"] ,"bus__number": r["bus__number"] ,"end": end})
     list__fifo = [{"account": n ,"bus__number": b ,"end": e ,"path": str(p)}
                   for p ,(n ,b ,e) in sorted(fifo__desired(system_db ,storage_db ,login).items())]
     if list__bus_:
@@ -765,9 +904,25 @@ def route__show(system_db ,storage_db ,account):
   else:
     list__fifo = [{"account": n ,"bus__number": b ,"end": e ,"path": str(p)}
                   for p ,(n ,b ,e) in sorted(fifo__desired(system_db ,storage_db ,login).items()) if n == name]
+  # the hub sets the volume of each producer: each bus's broadcast, each
+  # source device, each account's sound as it reaches the hub
+  list__volume = []
+  if is__hub and list__bus_:
+    for bus in list__bus_:
+      list__volume.append({"kind": "bus" ,"name": str(bus["number"]) ,"volume__percent": bus["volume__percent"]
+                           ,"limit__percent": bus["limit__percent"] ,"is__mute": bus["is__mute"]})
+    for device in list__device_row(storage_db ,login):
+      if device["kind"] == "source":
+        list__volume.append({"kind": "device" ,"name": device["node_name"]
+                             ,**device_row__volume(storage_db ,login ,device["node_name"])})
+    for a in list__tree(storage_db ,login):
+      name__a = system_name__in_use(system_db ,database_uuid ,a)
+      if name__a is not None:
+        list__volume.append({"kind": "account" ,"name": name__a ,**account__volume(storage_db ,a)})
   return {
     "is__hub": is__hub
     ,"list__bus": [{"number": bus["number"]} for bus in list__bus_]
+    ,"list__volume": list__volume
     ,"list__line": list__line_
     ,"list__fifo": list__fifo
     ,"list__device": list__device
@@ -832,19 +987,15 @@ def route__of(asking ,log):
 def configure(t ,login):
   """
   Within the transaction t, make the defaults of login's tree: its buses;
-  the devices on them, @output playing bus 1 and @input giving bus 2 the
-  microphone, their switches on; the login account's table, and its permits
-  for bus 1's gather end and bus 2's broadcast end, so its programs play and
-  hear the microphone as they did before the tree had sound.
+  the login account's table, and its permits for bus 1's gather end and bus
+  2's broadcast end, so its programs play and hear the microphone as they
+  did before the tree had sound. The hub's default sink and source are put
+  on the buses when its router first reports its devices; see
+  device__report.
   """
   stamp = Database.now()
   for number in LIST__BUS__DEFAULT:
     bus__insert(t ,login ,number ,stamp)
-  for device ,number in (("@output" ,1) ,("@input" ,2)):
-    t.execute("INSERT INTO sound_device_switch(login__database_uid ,device ,made) VALUES (? ,? ,?)"
-              ,(login["database_uid"] ,device ,stamp))
-    t.execute("INSERT INTO sound_device_bus_end(login__database_uid ,device ,bus__number ,bus_end ,made) VALUES (? ,? ,? ,? ,?)"
-              ,(login["database_uid"] ,device ,number ,DEVICE__END[device] ,stamp))
   list__bus_ = [{"number": n} for n in LIST__BUS__DEFAULT]
   table__write(t ,login ,connection__default(list__bus_ ,True) ,is__new=True)
   for permit in LIST__PERMIT__LOGIN__DEFAULT:
@@ -884,6 +1035,9 @@ def tree__upgrade(storage_db ,login ,log ,preview):
   4 to 5  switches are for one end: each grant switch that was on is on for
           both ends; an own switch that was off, which silenced the account's
           panel, is the master switch, off for both ends
+  5 to 6  the hub's real devices are rows: nothing changes here; the chosen
+          output's and input's settings go to the default sink and source
+          when the hub's router first reports its devices, device__report
   """
   if not is__configured(storage_db ,login) or tree__version(storage_db ,login) >= TREE_VERSION:
     return True
@@ -904,6 +1058,8 @@ def tree__upgrade(storage_db ,login ,log ,preview):
       tree__upgrade_4(t ,storage_db ,login)
     if version < 5:
       tree__upgrade_5(t ,storage_db ,list__tree_ ,stamp)
+    # 5 to 6 changes no record: the chosen output and input give their
+    # settings to the hub's devices when its router first reports them
     if version < 2:
       t.execute("INSERT INTO sound_tree_version(login__database_uid ,version ,made) VALUES (? ,? ,?)"
                 ,(login["database_uid"] ,TREE_VERSION ,stamp))
@@ -1110,49 +1266,177 @@ def own__set(asking ,name ,switch ,is__on ,log ,preview):
     log.line("set" ,f"{name} {switch}" ,effect)
     return fifo__sync(system_db ,storage_db ,login ,log ,preview)
 
-def device__issue(asking ,device ,permit ,is__issue ,log ,preview):
+def device__issue(asking ,node_name ,permit ,is__issue ,log ,preview):
   """
-  Set a device's row in asking's tree, asking being its login account: with
-  the permit grant, the device's switch on, or with is__issue False off;
-  with a bus end, put the device on it, or take it off. Returns True when it
-  was done, or would be.
+  Set a device row of asking's tree, asking being its login account: with a
+  grant permit, its switch on, or with is__issue False off; with a bus end,
+  put the device on it, or take it off. Returns True when it was done, or
+  would be.
   """
   with StoragePlug.Lock():
     found = found__tree(asking ,log)
     if found is None: return False
     system_db ,storage_db ,account ,login ,login_name = found
-    list__problem = device_issue__problem(storage_db ,account ,device ,permit)
-    if list__problem:
-      for p in list__problem: log.error(device ,p)
-      return False
     tree__upgrade(storage_db ,login ,log ,preview)
+    list__problem = device_issue__problem(storage_db ,account ,node_name ,permit ,is__issue)
+    if list__problem:
+      for p in list__problem: log.error(node_name ,p)
+      return False
+    device = device_row__find(storage_db ,login ,node_name)
     kind ,number ,end = permit__parse(permit)
     what = "switch" if kind == "grant" else f"bus end {permit}"
-    with storage_db.transaction(f"{'set' if is__issue else 'clear'} the {what} of {device} in {login_name}'s tree" ,preview) as t:
+    if device_row__holds(storage_db ,login ,device ,permit) == is__issue:
+      log.line("kept" ,f"{device['description']} {what}" ,"as it was")
+      return True
+    with storage_db.transaction(f"{'set' if is__issue else 'clear'} the {what} of {node_name} in {login_name}'s tree"
+                                ,preview) as t:
       if not is__configured(storage_db ,login):
         configure(t ,login)
-        log.line("made" ,f"the sound of {login_name}'s tree" ,"its default buses, its devices on them and its table")
-      if device__holds(storage_db ,login ,device ,permit) == is__issue:
-        if kind == "grant":
-          log.line("kept" ,f"{device} grant" ,"its switch on already" if is__issue else "its switch off")
-        else:
-          log.line("kept" ,f"{device} {permit}" ,"on it already" if is__issue else "not on it")
-      elif kind == "grant":
+        log.line("made" ,f"the sound of {login_name}'s tree" ,"its default buses and its table")
+      key = (login["database_uid"] ,node_name)
+      if kind == "grant":
         if is__issue:
-          t.execute("INSERT INTO sound_device_switch(login__database_uid ,device ,made) VALUES (? ,? ,?)"
-                    ,(login["database_uid"] ,device ,Database.now()))
+          t.execute("INSERT INTO sound_device_row_on(login__database_uid ,node_name ,made) VALUES (? ,? ,?)"
+                    ,(*key ,Database.now()))
         else:
-          t.execute("DELETE FROM sound_device_switch WHERE login__database_uid = ? AND device = ?" ,(login["database_uid"] ,device))
-        log.line("issued" if is__issue else "revoked" ,f"{device} grant" ,f"its grant switch {'on' if is__issue else 'off'}")
+          t.execute("DELETE FROM sound_device_row_on WHERE login__database_uid = ? AND node_name = ?" ,key)
+      elif is__issue:
+        t.execute("INSERT INTO sound_device_row_bus_end(login__database_uid ,node_name ,bus__number ,bus_end ,made)"
+                  " VALUES (? ,? ,? ,? ,?)" ,(*key ,number ,end ,Database.now()))
       else:
-        if is__issue:
-          t.execute("INSERT INTO sound_device_bus_end(login__database_uid ,device ,bus__number ,bus_end ,made) VALUES (? ,? ,? ,? ,?)"
-                    ,(login["database_uid"] ,device ,number ,end ,Database.now()))
-        else:
-          t.execute("DELETE FROM sound_device_bus_end WHERE login__database_uid = ? AND device = ? AND bus__number = ? AND bus_end = ?"
-                    ,(login["database_uid"] ,device ,number ,end))
-        log.line("issued" if is__issue else "revoked" ,f"{device} {permit}" ,f"{'on' if is__issue else 'off'} that bus end")
+        t.execute("DELETE FROM sound_device_row_bus_end WHERE login__database_uid = ? AND node_name = ? AND bus__number = ?"
+                  " AND bus_end = ?" ,(*key ,number ,end))
+    log.line("issued" if is__issue else "revoked" ,f"{device['description']} {what}"
+             ,("its switch " + ("on" if is__issue else "off")) if kind == "grant" else ("on that bus end" if is__issue else "off it"))
     return fifo__sync(system_db ,storage_db ,login ,log ,preview)
+
+def device__delete(asking ,node_name ,log ,preview):
+  """
+  Delete a device row of asking's tree, with its switch and bus ends, only
+  when its device is not on this system. Returns True when it was done, or
+  would be.
+  """
+  with StoragePlug.Lock():
+    found = found__tree(asking ,log)
+    if found is None: return False
+    system_db ,storage_db ,account ,login ,login_name = found
+    list__problem = device_delete__problem(storage_db ,account ,node_name)
+    if list__problem:
+      for p in list__problem: log.error(node_name ,p)
+      return False
+    device = device_row__find(storage_db ,login ,node_name)
+    with storage_db.transaction(f"delete the device row {node_name} of {login_name}'s tree" ,preview) as t:
+      for table in ("sound_device_row_bus_end" ,"sound_device_row_on" ,"sound_device_row_volume" ,"sound_device_row"):
+        t.execute(f"DELETE FROM {table} WHERE login__database_uid = ? AND node_name = ?" ,(login["database_uid"] ,node_name))
+    log.line("deleted" ,f"the device row {device['description']}" ,"with its switch and bus ends")
+    Notice.notice__give(login_name ,log ,preview)
+    return True
+
+def device__report(asking ,list__report ,log ,preview):
+  """
+  The hub's router reports the devices of its PipeWire, asking being the
+  login account it runs under: each sink and source, with its node name, its
+  description, and whether it is the default. Which are on this system is
+  written for the windows and the commands to read; each one not recorded
+  yet becomes a row, its switch off, and a description that changed is
+  recorded. The first report for a tree gives the hub's default sink bus
+  1's broadcast end and its default source bus 2's gather end, their
+  switches on, or, for a tree of versions 2 to 5, the settings of its
+  chosen output and input. The tree's notice is written when anything
+  changed. Returns True when it was done, or would be.
+  """
+  with StoragePlug.Lock():
+    found = found__tree(asking ,log)
+    if found is None: return False
+    system_db ,storage_db ,account ,login ,login_name = found
+    if not is__login(account):
+      log.error(asking ,"only a hub, a login account, reports its devices"); return False
+    list__problem = device_report__problem(list__report)
+    if list__problem:
+      for p in list__problem: log.error("device" ,p)
+      return False
+    is__changed = present__write(storage_db ,login ,sorted(d["node_name"] for d in list__report) ,log ,preview)
+    if is__configured(storage_db ,login):
+      tree__upgrade(storage_db ,login ,log ,preview)
+      map__recorded = {d["node_name"]: d for d in list__device_row(storage_db ,login)}
+      list__new = [d for d in list__report if d["node_name"] not in map__recorded]
+      list__renamed = [d for d in list__report
+                       if d["node_name"] in map__recorded and map__recorded[d["node_name"]]["description"] != d["description"]]
+      list__setting = device__setting_first(storage_db ,login ,list__report ,not map__recorded)
+      if list__new or list__renamed or list__setting:
+        with storage_db.transaction(f"record the devices of the hub of {login_name}'s tree" ,preview) as t:
+          stamp = Database.now()
+          for d in list__new:
+            t.execute("INSERT INTO sound_device_row(login__database_uid ,node_name ,kind ,description ,made) VALUES (? ,? ,? ,? ,?)"
+                      ,(login["database_uid"] ,d["node_name"] ,d["kind"] ,d["description"] ,stamp))
+            log.line("recorded" ,f"the device {d['description']}" ,d["node_name"])
+          for d in list__renamed:
+            t.execute("UPDATE sound_device_row SET description = ? WHERE login__database_uid = ? AND node_name = ?"
+                      ,(d["description"] ,login["database_uid"] ,d["node_name"]))
+          for statement ,parameter ,text in list__setting:
+            t.execute(statement ,parameter)
+            if text: log.line("set" ,text)
+          # the chosen output and input of versions 2 to 5 have given their settings
+          for table in ("sound_device_switch" ,"sound_device_bus_end"):
+            t.execute(f"DELETE FROM {table} WHERE login__database_uid = ?" ,(login["database_uid"],))
+        is__changed = True
+    if is__changed:
+      Notice.notice__give(login_name ,log ,preview)
+    return True
+
+def device__setting_first(storage_db ,login ,list__report ,is__first):
+  """
+  The statements that give the hub's default sink and source their first
+  settings, as (statement ,parameter ,what to log): those of the chosen
+  output and input of a tree of versions 2 to 5, when it has them; else, on
+  the tree's first report, is__first, bus 1's broadcast end and bus 2's
+  gather end, switches on. None when neither applies.
+  """
+  default = {d["kind"]: d for d in list__report if d.get("is__default")}
+  list__old = rows(storage_db ,"SELECT device ,NULL AS bus__number ,NULL AS bus_end FROM sound_device_switch"
+                   " WHERE login__database_uid = ? UNION ALL SELECT device ,bus__number ,bus_end FROM sound_device_bus_end"
+                   " WHERE login__database_uid = ?" ,(login["database_uid"] ,login["database_uid"]))
+  map__kind = {"@output": "sink" ,"@input": "source"}
+  list__setting = []
+  stamp = Database.now()
+  list__bus_ = list__bus(storage_db ,login)
+  if list__old:
+    source = [(map__kind[r["device"]] ,r["bus__number"] ,r["bus_end"]) for r in list__old]
+  elif is__first:
+    source = [("sink" ,None ,None) ,("sink" ,1 ,"broadcast") ,("source" ,None ,None) ,("source" ,2 ,"gather")]
+  else:
+    return []
+  for kind ,number ,end in source:
+    device = default.get(kind)
+    if device is None: continue
+    key = (login["database_uid"] ,device["node_name"])
+    if number is None:
+      list__setting.append(("INSERT OR IGNORE INTO sound_device_row_on(login__database_uid ,node_name ,made) VALUES (? ,? ,?)"
+                            ,(*key ,stamp) ,f"{device['description']}: its switch on"))
+    elif end == DEVICE__KIND_END[kind] and bus__find(list__bus_ ,str(number)) is not None:
+      list__setting.append(("INSERT OR IGNORE INTO sound_device_row_bus_end(login__database_uid ,node_name ,bus__number ,bus_end"
+                            " ,made) VALUES (? ,? ,? ,? ,?)" ,(*key ,number ,end ,stamp)
+                            ,f"{device['description']}: on bus {number}'s {end} end"))
+  return list__setting
+
+def present__write(storage_db ,login ,list__node_name ,log ,preview):
+  """
+  Write the node names of the devices the hub of login's tree has now, for
+  the windows and the commands to read. Returns True when the file changed.
+  """
+  fpa = fpa__present(storage_db ,login)
+  text = json.dumps(list__node_name ,ensure_ascii=False)
+  try:
+    if fpa.read_text(encoding="utf-8") == text: return False
+  except OSError:
+    pass
+  def write():
+    DIRPA__DEVICE.mkdir(mode=0o755 ,parents=True ,exist_ok=True)
+    temporary = fpa.with_name(f".{fpa.name}.Account-Tree")
+    temporary.write_text(text ,encoding="utf-8")
+    os.chmod(temporary ,0o644)
+    os.replace(temporary ,fpa)
+  return act(log ,preview ,str(fpa) ,write)
 
 def bus__link(asking ,number__from ,number__to ,is__issue ,log ,preview):
   """
@@ -1222,58 +1506,232 @@ def connection__set(asking ,name ,text ,log ,preview):
 def connection__reset(asking ,name ,log ,preview):
   return connection__set(asking ,name ,None ,log ,preview)
 
-def bus__make(asking ,number ,log ,preview):
+def bus__problem(storage_db ,asking ,number=None):
+  "the problems with asking changing its tree's buses, or bus number"
+  if not is__login(asking):
+    return ["only the login account changes its tree's buses"]
+  if number is not None and (type(number) is not int or bus__find(list__bus(storage_db ,asking) ,str(number)) is None):
+    return [f"the tree has no bus {number}"]
+  return []
+
+def bus__order_write(t ,login ,list__number):
+  "within the transaction t, record the order of login's buses, left to right"
+  t.execute("DELETE FROM sound_bus_position WHERE login__database_uid = ?" ,(login["database_uid"],))
+  for position ,number in enumerate(list__number ,1):
+    t.execute("INSERT INTO sound_bus_position(login__database_uid ,bus__number ,position) VALUES (? ,? ,?)"
+              ,(login["database_uid"] ,number ,position))
+
+def bus__change(asking ,number ,what ,log ,preview ,change):
   """
-  Make the bus number in asking's tree; asking is its login account. The
-  window's + gives it the number one past the highest. Returns True when it
-  was done, or would be.
+  The frame of a change to the buses of asking's tree: find the tree, check,
+  configure it when it is not yet, run change(t ,storage_db ,login) in one
+  transaction, and bring the FIFOs and the routers along.
   """
   with StoragePlug.Lock():
     found = found__tree(asking ,log)
     if found is None: return False
     system_db ,storage_db ,account ,login ,login_name = found
     tree__upgrade(storage_db ,login ,log ,preview)
-    list__problem = bus_make__problem(storage_db ,account ,number)
+    list__problem = bus__problem(storage_db ,account ,number)
     if list__problem:
-      for p in list__problem: log.error(f"bus {number}" ,p)
+      for p in list__problem: log.error(f"bus {number}" if number else "bus" ,p)
       return False
-    with storage_db.transaction(f"make bus {number} of {login_name}'s tree" ,preview) as t:
+    with storage_db.transaction(f"{what}, in {login_name}'s tree" ,preview) as t:
       if not is__configured(storage_db ,login):
         configure(t ,login)
-        log.line("made" ,f"the sound of {login_name}'s tree" ,"its default buses, its devices on them and its table")
-      bus__insert(t ,login ,number ,Database.now())
-      log.line("made" ,f"bus {number}")
+        log.line("made" ,f"the sound of {login_name}'s tree" ,"its default buses and its table")
+      change(t ,storage_db ,login)
     return fifo__sync(system_db ,storage_db ,login ,log ,preview)
+
+def bus__add(asking ,after ,log ,preview):
+  """
+  Add a bus to asking's tree, right of bus after, or at the right end when
+  after is 0. It is given the number one past the highest in use or
+  retired. Returns True when it was done, or would be.
+  """
+  def change(t ,storage_db ,login):
+    number = bus_number__next(storage_db ,login)
+    list__number = [bus["number"] for bus in list__bus(storage_db ,login)]
+    if number > BUS_NUMBER__MAX:
+      raise SoundError(f"a bus number is at most {BUS_NUMBER__MAX}; renumber the buses")
+    bus__insert(t ,login ,number ,Database.now())
+    place = list__number.index(after) + 1 if after in list__number else len(list__number)
+    bus__order_write(t ,login ,list__number[:place] + [number] + list__number[place:])
+    log.line("made" ,f"bus {number}" ,f"right of bus {after}" if after in list__number else "at the right end")
+  return bus__change(asking ,after or None ,"add a bus" ,log ,preview ,change)
+
+def bus__make(asking ,number ,log ,preview):
+  "add a bus at the right end; the number is the one bus__add gives, and number is not read"
+  return bus__add(asking ,0 ,log ,preview)
+
+def bus__enable(asking ,number ,is__on ,log ,preview):
+  """
+  Enable bus number of asking's tree, or with is__on False disable it: a
+  disabled bus keeps its connections, and the hub does not make it.
+  """
+  def change(t ,storage_db ,login):
+    key = (login["database_uid"] ,number)
+    if is__on:
+      t.execute("DELETE FROM sound_bus_off WHERE login__database_uid = ? AND bus__number = ?" ,key)
+    else:
+      t.execute("INSERT OR IGNORE INTO sound_bus_off(login__database_uid ,bus__number ,made) VALUES (? ,? ,?)"
+                ,(*key ,Database.now()))
+    log.line("enabled" if is__on else "disabled" ,f"bus {number}"
+             ,None if is__on else "its connections kept; nothing passes through it")
+  return bus__change(asking ,number ,f"{'enable' if is__on else 'disable'} bus {number}" ,log ,preview ,change)
+
+def bus__volume_set(asking ,number ,volume ,limit ,is__mute ,log ,preview):
+  """
+  Set the broadcast volume of bus number of asking's tree, in percent of the
+  gathered sound, at most limit percent, and whether it is muted.
+  """
+  if not (0 <= limit <= VOLUME__PERCENT__MAX and 0 <= volume <= VOLUME__PERCENT__MAX):
+    log.error(f"bus {number}" ,f"a volume and its limit are from 0 to {VOLUME__PERCENT__MAX} percent"); return False
+  volume = min(volume ,limit)
+  def change(t ,storage_db ,login):
+    key = (login["database_uid"] ,number)
+    volume__write(t ,"sound_bus_volume" ,("login__database_uid" ,"bus__number") ,key ,volume ,limit ,is__mute)
+    log.line("set" ,f"bus {number} broadcast volume" ,f"{volume}%, limit {limit}%{', muted' if is__mute else ''}")
+  return bus__change(asking ,number ,f"set the volume of bus {number}" ,log ,preview ,change)
+
+def volume__write(t ,table ,key__column ,key ,volume ,limit ,is__mute):
+  "within the transaction t, replace a volume row"
+  where = " AND ".join(f"{c} = ?" for c in key__column)
+  t.execute(f"DELETE FROM {table} WHERE {where}" ,key)
+  t.execute(f"INSERT INTO {table}({' ,'.join(key__column)} ,volume__percent ,limit__percent ,is__mute ,made)"
+            f" VALUES ({' ,'.join('?' * len(key__column))} ,? ,? ,? ,?)" ,(*key ,volume ,limit ,1 if is__mute else 0 ,Database.now()))
+
+def account_volume__problem(storage_db ,asking ,account ,volume ,limit):
+  "the problems with asking setting account's volume: it is asking, or below it"
+  if account["database_uid"] != asking["database_uid"] and not is__below(storage_db ,account ,asking):
+    return [f"{account['name']} is neither {asking['name']} nor below it"]
+  return volume__problem(volume ,limit)
+
+def account__volume_set(asking ,name ,volume ,limit ,is__mute ,log ,preview):
+  """
+  Set the volume of what name's programs produce, as it reaches the buses,
+  at most limit, and whether it is muted; asked by name or an account above
+  it. Returns True when it was done, or would be.
+  """
+  with StoragePlug.Lock():
+    found = found__tree(name ,log)
+    if found is None: return False
+    system_db ,storage_db ,account ,login ,login_name = found
+    account__asking = found__asking(asking ,storage_db ,login ,log)
+    if account__asking is None: return False
+    list__problem = account_volume__problem(storage_db ,account__asking ,account ,volume ,limit)
+    if list__problem:
+      for p in list__problem: log.error(name ,p)
+      return False
+    volume = min(volume ,limit)
+    with storage_db.transaction(f"set the volume of {name}" ,preview) as t:
+      volume__write(t ,"sound_account_volume" ,("database_uid",) ,(account["database_uid"],) ,volume ,limit ,is__mute)
+    log.line("set" ,f"{name} volume" ,f"{volume}%, limit {limit}%{', muted' if is__mute else ''}")
+    Notice.notice__give(login_name ,log ,preview)
+    return True
+
+def device_volume__problem(storage_db ,asking ,node_name ,volume ,limit):
+  if not is__login(asking):
+    return ["the devices belong to the login account, and only it sets them"]
+  device = device_row__find(storage_db ,asking ,node_name)
+  if device is None:
+    return [f"the tree has no device row {node_name}"]
+  if device["kind"] != "source":
+    return [f"{device['description']} is a sink; a producer's volume is set, and a sink produces nothing"]
+  return volume__problem(volume ,limit)
+
+def device__volume_set(asking ,node_name ,volume ,limit ,is__mute ,log ,preview):
+  """
+  Set the volume of a source device of asking's tree, an input, set on the
+  device itself, at most limit, and whether it is muted. Returns True when
+  it was done, or would be.
+  """
+  with StoragePlug.Lock():
+    found = found__tree(asking ,log)
+    if found is None: return False
+    system_db ,storage_db ,account ,login ,login_name = found
+    list__problem = device_volume__problem(storage_db ,account ,node_name ,volume ,limit)
+    if list__problem:
+      for p in list__problem: log.error(node_name ,p)
+      return False
+    volume = min(volume ,limit)
+    with storage_db.transaction(f"set the volume of the device {node_name}" ,preview) as t:
+      volume__write(t ,"sound_device_row_volume" ,("login__database_uid" ,"node_name") ,(login["database_uid"] ,node_name)
+                    ,volume ,limit ,is__mute)
+    log.line("set" ,f"{node_name} volume" ,f"{volume}%, limit {limit}%{', muted' if is__mute else ''}")
+    Notice.notice__give(login_name ,log ,preview)
+    return True
 
 def bus__remove(asking ,number ,log ,preview):
   """
-  Remove the bus number from asking's tree, and every permit for its ends;
-  refused while a connection table names it. Returns True when it was done,
-  or would be.
+  Delete bus number of asking's tree, with the permits for its ends, the
+  devices on it, its links, its volume and its place; a connection line
+  naming it becomes a comment saying so. Its number is retired. Returns True
+  when it was done, or would be.
   """
-  with StoragePlug.Lock():
-    found = found__tree(asking ,log)
-    if found is None: return False
-    system_db ,storage_db ,account ,login ,login_name = found
-    tree__upgrade(storage_db ,login ,log ,preview)
-    list__problem = bus_remove__problem(system_db ,storage_db ,account ,number)
-    if list__problem:
-      for p in list__problem: log.error(f"bus {number}" ,p)
-      return False
-    with storage_db.transaction(f"remove bus {number} of {login_name}'s tree" ,preview) as t:
-      for a in list__tree(storage_db ,login):
-        t.execute("DELETE FROM sound_permit_bus_end WHERE database_uid = ? AND bus__number = ?" ,(a["database_uid"] ,number))
-      t.execute("DELETE FROM sound_device_bus_end WHERE login__database_uid = ? AND bus__number = ?" ,(login["database_uid"] ,number))
-      t.execute("DELETE FROM sound_bus_link WHERE login__database_uid = ? AND (from__bus__number = ? OR to__bus__number = ?)"
-                ,(login["database_uid"] ,number ,number))
-      t.execute("DELETE FROM sound_bus WHERE login__database_uid = ? AND bus__number = ?" ,(login["database_uid"] ,number))
-    log.line("removed" ,f"bus {number}" ,"with the permits for its ends, the devices on it, and its links")
-    return fifo__sync(system_db ,storage_db ,login ,log ,preview)
+  def change(t ,storage_db ,login):
+    key = (login["database_uid"] ,number)
+    for a in list__tree(storage_db ,login):
+      t.execute("DELETE FROM sound_permit_bus_end WHERE database_uid = ? AND bus__number = ?" ,(a["database_uid"] ,number))
+      list__line_ = list__line(storage_db ,a)
+      if any(line["bus__number"] == number for line in list__line_):
+        table__write(t ,a ,[line if line["bus__number"] != number else
+                            {"end": None ,"bus__number": None ,"endpoint__kind": KIND__COMMENT
+                             ,"endpoint": f"# bus {number} was deleted: {connection__text([line])}"}
+                            for line in list__line_])
+    for table in ("sound_device_bus_end" ,"sound_device_row_bus_end" ,"sound_bus_position" ,"sound_bus_off" ,"sound_bus_volume"
+                  ,"sound_bus"):
+      t.execute(f"DELETE FROM {table} WHERE login__database_uid = ? AND bus__number = ?" ,key)
+    t.execute("DELETE FROM sound_bus_link WHERE login__database_uid = ? AND (from__bus__number = ? OR to__bus__number = ?)"
+              ,(*key ,number))
+    t.execute("INSERT OR IGNORE INTO sound_bus_retired(login__database_uid ,bus__number ,retired) VALUES (? ,? ,?)"
+              ,(*key ,Database.now()))
+    log.line("deleted" ,f"bus {number}" ,"with the permits for its ends, the devices on it, its links and its volume;"
+             " its number is retired")
+  return bus__change(asking ,number ,f"delete bus {number}" ,log ,preview ,change)
+
+def bus__renumber(asking ,log ,preview):
+  """
+  Number the buses of asking's tree 1, 2, 3 from left to right, rewriting
+  every record that names a bus, and clear the retired numbers. Returns True
+  when it was done, or would be.
+  """
+  OFFSET = 100000
+  def change(t ,storage_db ,login):
+    list__number = [bus["number"] for bus in list__bus(storage_db ,login)]
+    map__new = {old: new for new ,old in enumerate(list__number ,1)}
+    uid = login["database_uid"]
+    list__uid = [a["database_uid"] for a in list__tree(storage_db ,login)]
+    mark = ",".join("?" * len(list__uid))
+    # (table ,column ,where ,parameter): each record that names a bus
+    list__column = [("sound_bus" ,"bus__number" ,"login__database_uid = ?" ,[uid])
+                    ,("sound_device_bus_end" ,"bus__number" ,"login__database_uid = ?" ,[uid])
+                    ,("sound_device_row_bus_end" ,"bus__number" ,"login__database_uid = ?" ,[uid])
+                    ,("sound_bus_link" ,"from__bus__number" ,"login__database_uid = ?" ,[uid])
+                    ,("sound_bus_link" ,"to__bus__number" ,"login__database_uid = ?" ,[uid])
+                    ,("sound_bus_position" ,"bus__number" ,"login__database_uid = ?" ,[uid])
+                    ,("sound_bus_off" ,"bus__number" ,"login__database_uid = ?" ,[uid])
+                    ,("sound_bus_volume" ,"bus__number" ,"login__database_uid = ?" ,[uid])
+                    ,("sound_permit_bus_end" ,"bus__number" ,f"database_uid IN ({mark})" ,list__uid)
+                    ,("sound_connection" ,"bus__number" ,f"database_uid IN ({mark}) AND bus__number IS NOT NULL" ,list__uid)]
+    # first out of the way, then each to its new number, so no two rows meet on the way
+    t.execute("UPDATE sound_bus SET name = name || '~' WHERE login__database_uid = ?" ,(uid,))
+    for table ,column ,where ,parameter in list__column:
+      t.execute(f"UPDATE {table} SET {column} = {column} + ? WHERE {where}" ,(OFFSET ,*parameter))
+    for old ,new in map__new.items():
+      for table ,column ,where ,parameter in list__column:
+        t.execute(f"UPDATE {table} SET {column} = ? WHERE {column} = ? AND {where}" ,(new ,old + OFFSET ,*parameter))
+      t.execute("UPDATE sound_bus SET name = ? WHERE login__database_uid = ? AND bus__number = ?" ,(str(new) ,uid ,new))
+    t.execute("DELETE FROM sound_bus_retired WHERE login__database_uid = ?" ,(uid,))
+    bus__order_write(t ,login ,list(map__new.values()))
+    changed = [f"{old} to {new}" for old ,new in map__new.items() if old != new]
+    log.line("renumbered" ,"the buses" ,", ".join(changed) if changed else "they were numbered so already")
+  return bus__change(asking ,None ,"renumber the buses" ,log ,preview ,change)
 
 def account__forget(t ,account):
   "within the transaction t, delete an account's sound rows, as deallocation does"
   for table in ("sound_permit_bus_end" ,"sound_permit_device" ,"sound_grant_switch" ,"sound_grant_switch_end" ,"sound_own_off"
-                ,"sound_master_off" ,"sound_self_off" ,"sound_connection"
+                ,"sound_master_off" ,"sound_self_off" ,"sound_account_volume" ,"sound_connection"
                 ,"sound_connection_table"):
     t.execute(f"DELETE FROM {table} WHERE database_uid = ?" ,(account["database_uid"],))
 

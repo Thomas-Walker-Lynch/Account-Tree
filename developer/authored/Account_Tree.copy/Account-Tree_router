@@ -44,6 +44,10 @@ def fetch():
         log(f"  {line.strip()}")
     return None
 
+def report(list__device):
+  "report the hub's devices to the records; raises RequestError"
+  composer.sound_device_report(list__device)
+
 DIRPA__HERE = os.path.dirname(os.path.realpath(__file__))
 
 def stamp__install():
@@ -81,7 +85,7 @@ def CLI(argv=None):
     route = fetch()
     if route is None: return 1
     print(router.plan__of(route ,name).text()); return 0
-  router.Router(name ,fetch ,log ,is__updated).run()
+  router.Router(name ,fetch ,log ,is__updated ,report).run()
   return 0
 
 if __name__ == "__main__":

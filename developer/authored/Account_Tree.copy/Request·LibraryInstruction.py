@@ -394,10 +394,50 @@ class LibraryInstruction:
     if not Sound.connection__reset(self._asking.pw_name ,account_name ,log ,False):
       raise log.failure(f"resetting the connection table of {account_name}")
 
-  def sound_bus_make(self ,bus__number):
+  def sound_bus_add(self ,bus__number):
     log = LogInterpreter(self._log)
-    if not Sound.bus__make(self._asking.pw_name ,bus__number ,log ,False):
-      raise log.failure(f"making bus {bus__number}")
+    if not Sound.bus__add(self._asking.pw_name ,bus__number ,log ,False):
+      raise log.failure("adding a bus")
+
+  def sound_bus_enable(self ,bus__number):
+    log = LogInterpreter(self._log)
+    if not Sound.bus__enable(self._asking.pw_name ,bus__number ,True ,log ,False):
+      raise log.failure(f"enabling bus {bus__number}")
+
+  def sound_bus_disable(self ,bus__number):
+    log = LogInterpreter(self._log)
+    if not Sound.bus__enable(self._asking.pw_name ,bus__number ,False ,log ,False):
+      raise log.failure(f"disabling bus {bus__number}")
+
+  def sound_bus_renumber(self):
+    log = LogInterpreter(self._log)
+    if not Sound.bus__renumber(self._asking.pw_name ,log ,False):
+      raise log.failure("renumbering the buses")
+
+  def sound_bus_volume_set(self ,bus__number ,volume__percent ,limit__percent ,is__mute):
+    log = LogInterpreter(self._log)
+    if not Sound.bus__volume_set(self._asking.pw_name ,bus__number ,volume__percent ,limit__percent ,is__mute ,log ,False):
+      raise log.failure(f"setting the volume of bus {bus__number}")
+
+  def sound_account_volume_set(self ,account_name ,volume__percent ,limit__percent ,is__mute):
+    log = LogInterpreter(self._log)
+    if not Sound.account__volume_set(self._asking.pw_name ,account_name ,volume__percent ,limit__percent ,is__mute ,log ,False):
+      raise log.failure(f"setting the volume of {account_name}")
+
+  def sound_device_volume_set(self ,device ,volume__percent ,limit__percent ,is__mute):
+    log = LogInterpreter(self._log)
+    if not Sound.device__volume_set(self._asking.pw_name ,device ,volume__percent ,limit__percent ,is__mute ,log ,False):
+      raise log.failure(f"setting the volume of {device}")
+
+  def sound_device_delete(self ,device):
+    log = LogInterpreter(self._log)
+    if not Sound.device__delete(self._asking.pw_name ,device ,log ,False):
+      raise log.failure(f"deleting the device row {device}")
+
+  def sound_device_report(self ,list__device_report):
+    log = LogInterpreter(self._log)
+    if not Sound.device__report(self._asking.pw_name ,list__device_report ,log ,False):
+      raise log.failure("recording the devices")
 
   def sound_bus_remove(self ,bus__number):
     log = LogInterpreter(self._log)

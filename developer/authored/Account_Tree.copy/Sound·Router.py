@@ -68,6 +68,7 @@ CLASS__CAPTURING = "Stream/Input/Audio"
 SECOND__RETRY = 2.0
 SECOND__POLL = 5.0
 UNLINK__MAX = 3
+LINK_FAIL__MAX = 3         # a link that fails is tried this many times until the next reload
 
 
 # --------------------------------------------------------------------------------
@@ -101,8 +102,16 @@ class Plan:
   """
   What the router is to run: tunnel, configuration text by key, one process
   each; node, the properties of each node pw-cli makes; link, the pairs of
-  ports to link, output then input, each written node.name:port.name; and
-  rule, the program lines in order, as (end ,node to target ,pattern).
+  ports to link, output then input, each written node.name:port.name; rule,
+  the program lines in order, as (end ,node to target ,pattern ,is__every),
+  a line with is__every adding its target to the others that match, one
+  without it ending the search; in the hub, device, each device on a bus
+  end, as (device node name ,kind ,bus node name), and volume, each
+  producer's volume, as (percent ,is__mute), by where it is set: ("node"
+  ,node name) for a bus or an account's tunnel into the hub, set on the
+  node; ("device" ,node name) for a source device, set through WirePlumber,
+  as the desktop sets a device's volume; and ("own" ,) for the hub's own
+  programs, set on each of their streams.
   """
   def __init__(self):
     self.is__hub = False
@@ -110,6 +119,8 @@ class Plan:
     self.node = []
     self.link = set()
     self.rule = []
+    self.device = []
+    self.volume = {}
 
   def text(self):
     "the plan, to read"
@@ -120,7 +131,13 @@ class Plan:
     line += ["link"]
     line += [f"  {o} -> {i}" for o ,i in sorted(self.link)] or ["  -"]
     line += ["rule"]
-    line += [f"  {end:<10} {pattern.pattern:<30} -> {target}" for end ,target ,pattern in self.rule] or ["  -"]
+    line += [f"  {end:<10} {pattern.pattern:<30} -> {target}{'  (every)' if is__every else ''}"
+             for end ,target ,pattern ,is__every in self.rule] or ["  -"]
+    if self.is__hub:
+      line += ["device"]
+      line += [f"  {kind:<7} {device} <-> {bus}" for device ,kind ,bus in self.device] or ["  -"]
+      line += ["volume"]
+      line += [f"  {' '.join(key)}: {percent}%{' muted' if is__mute else ''}" for key ,(percent ,is__mute) in sorted(self.volume.items())] or ["  -"]
     return "\n".join(line)
 
 def conf__module(name ,args):
@@ -134,12 +151,20 @@ def conf__module(name ,args):
           f"    args = {args} }}\n"
           "]\n")
 
-def node__null(name ,description ,media_class ,priority):
+def node__null(name ,description ,media_class ,priority ,more=""):
   "the properties pw-cli is given to make a null node"
   return ("{ factory.name = support.null-audio-sink"
           f" node.name = {quote(name)} node.description = {quote(description)}"
           f" media.class = {quote(media_class)} audio.position = [ FL FR ]"
-          f" priority.session = {priority} {PROP__MARK} = true object.linger = false }}")
+          f" priority.session = {priority} {PROP__MARK} = true object.linger = false{more} }}")
+
+def gain__of(percent):
+  """
+  The linear gain of a volume in percent: cubic, as the desktop's volume
+  sliders are, so a step of the slider is heard as an even step; 100
+  percent is the sound as gathered.
+  """
+  return (max(0 ,percent) / 100.0) ** 3
 
 def plan__of(route ,name):
   """
@@ -157,8 +182,24 @@ def plan__of(route ,name):
   plan.node.append(node__null(NODE__BIT_BUCKET_SINK ,"bit bucket" ,"Audio/Sink" ,priority))
   plan.node.append(node__null(NODE__BIT_BUCKET_SOURCE ,"bit bucket" ,"Audio/Source/Virtual" ,priority))
   if plan.is__hub:
+    # a bus's broadcast end is its monitor; monitor.channel-volumes makes
+    # the bus's volume apply to it
     for number ,description in sorted(map__bus.items()):
-      plan.node.append(node__null(node__bus(number) ,description ,"Audio/Bus" ,0))
+      plan.node.append(node__null(node__bus(number) ,description ,"Audio/Bus" ,0 ," monitor.channel-volumes = true"))
+    # each producer's volume, where it is set
+    list__fifo_gather = [f for f in route["list__fifo"] if f["end"] == "gather"]
+    for v in route.get("list__volume" ,[]):
+      value = (min(v["volume__percent"] ,v["limit__percent"]) ,v["is__mute"])
+      if v["kind"] == "bus":
+        plan.volume[("node" ,node__bus(int(v["name"])))] = value
+      elif v["kind"] == "device":
+        plan.volume[("device" ,v["name"])] = value
+      elif v["name"] == name:
+        plan.volume[("own" ,)] = value
+      else:
+        for f in list__fifo_gather:
+          if f["account"] == v["name"]:
+            plan.volume[("node" ,node__tunnel(v["name"] ,f["bus__number"] ,"gather"))] = value
     for fifo in route["list__fifo"]:
       number ,end = fifo["bus__number"] ,fifo["end"]
       stream = node__tunnel(fifo["account"] ,number ,end)
@@ -178,26 +219,12 @@ def plan__of(route ,name):
       if link["from"] in map__bus and link["to"] in map__bus and link["from"] != link["to"]:
         for c in LIST__CHANNEL:
           plan.link.add((f"{node__bus(link['from'])}:monitor_{c}" ,f"{node__bus(link['to'])}:input_{c}"))
+    # each device on a bus end: a sink hears the bus's monitor, a source
+    # feeds the bus's input; the router links those on this system
     for device in route["list__device"]:
-      number ,end = device["bus__number"] ,device["end"]
-      if number not in map__bus: continue
-      near = node__device(device["device"] ,number)
-      if device["device"] == "@output" and end == "broadcast":
-        args = (f"{{ node.description = {quote(map__bus[number] + ' to the chosen output')} audio.position = [ FL FR ]"
-                f" capture.props = {{ node.name = {quote(near)} media.class = Stream/Input/Audio node.autoconnect = false {PROP__MARK} = true }}"
-                f" playback.props = {{ node.name = {quote(near + '.playback')} media.class = Stream/Output/Audio {PROP__MARK} = true }} }}")
-        for c in LIST__CHANNEL:
-          plan.link.add((f"{node__bus(number)}:monitor_{c}" ,f"{near}:input_{c}"))
-      elif device["device"] == "@input" and end == "gather":
-        args = (f"{{ node.description = {quote('the chosen input to ' + map__bus[number])} audio.position = [ FL FR ]"
-                f" capture.props = {{ node.name = {quote(near + '.capture')} media.class = Stream/Input/Audio {PROP__MARK} = true }}"
-                f" playback.props = {{ node.name = {quote(near)} media.class = Stream/Output/Audio node.autoconnect = false {PROP__MARK} = true }} }}")
-        for c in LIST__CHANNEL:
-          plan.link.add((f"{near}:output_{c}" ,f"{node__bus(number)}:input_{c}"))
-      else:
-        # @output gathered or @input broadcast: no direction of sound fits
-        continue
-      plan.tunnel[f"{device['device'].lstrip('@')}.{number}"] = conf__module("libpipewire-module-loopback" ,args)
+      if device["bus__number"] not in map__bus: continue
+      kind = "sink" if device["end"] == "broadcast" else "source"
+      plan.device.append((device["device"] ,kind ,node__bus(device["bus__number"])))
     # the hub's own programs: each line names a bus node of the hub itself
     for line in route["list__line"]:
       if line["bus__number"] not in map__bus: continue
@@ -205,7 +232,7 @@ def plan__of(route ,name):
         pattern = re.compile(line["pattern"])
       except re.error:
         continue
-      plan.rule.append((line["end"] ,node__bus(line["bus__number"]) ,pattern))
+      plan.rule.append((line["end"] ,node__bus(line["bus__number"]) ,pattern ,line.get("is__every" ,False)))
     return plan
   for fifo in route["list__fifo"]:
     number ,end = fifo["bus__number"] ,fifo["end"]
@@ -221,7 +248,7 @@ def plan__of(route ,name):
       pattern = re.compile(line["pattern"])
     except re.error:
       continue
-    plan.rule.append((line["end"] ,node__end(line["bus__number"] ,line["end"]) ,pattern))
+    plan.rule.append((line["end"] ,node__end(line["bus__number"] ,line["end"]) ,pattern ,line.get("is__every" ,False)))
   return plan
 
 
@@ -235,6 +262,18 @@ class Graph:
 
   def update(self ,list__object):
     for o in list__object:
+      if str(o.get("type") or "").endswith(":Metadata") or "metadata" in o:
+        # a metadata object has no info: its props and its entries, merged
+        # by subject and key, an entry with no value taken away
+        known = self.object.setdefault(o["id"] ,{"type": o.get("type") ,"info": {} ,"props": {} ,"entry": {}})
+        if o.get("type"): known["type"] = o["type"]
+        if o.get("props"): known["props"] = o["props"]
+        for entry in o.get("metadata") or []:
+          key = (entry.get("subject") ,entry.get("key"))
+          if entry.get("value") is None: known["entry"].pop(key ,None)
+          else: known["entry"][key] = entry
+        known["metadata"] = list(known["entry"].values())
+        continue
       if o.get("info") is None:
         self.object.pop(o["id"] ,None); continue
       known = self.object.setdefault(o["id"] ,{"type": o.get("type") ,"info": {} ,"props": {}})
@@ -309,8 +348,9 @@ class Router:
   request failed; is__updated() whether Account-Tree was installed again
   since the router started, when it starts again with the new code.
   """
-  def __init__(self ,name ,fetch ,log ,is__updated=lambda: False):
+  def __init__(self ,name ,fetch ,log ,is__updated=lambda: False ,report=lambda list__device: None):
     self.name ,self.fetch ,self.log ,self.is__updated = name ,fetch ,log ,is__updated
+    self.report = report     # in the hub, reports its devices to the records
     self.plan = Plan()
     self.graph = Graph()
     self.event = queue_.Queue()
@@ -318,6 +358,9 @@ class Router:
     self.node_holder = None  # (Popen ,list of node properties)
     self.set__routed = set()
     self.map__stream = {}      # a stream's node id -> (the node names it is linked to ,is__playing)
+    self.device__reported = None   # in the hub, the devices last reported
+    self.volume__applied = {}      # in the hub, a node's id -> the (percent ,is__mute) it was given
+    self.count__link_fail = {}     # a pair of port ids -> how many times linking them failed
     self.count__unlink = {}
     self.monitor = None
     runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
@@ -419,8 +462,147 @@ class Router:
   def reconcile(self):
     if self.plan.is__hub:
       self.link__reconcile()
+      self.device_link__reconcile()
+      self.device__report()
     self.stream__route()
     self.stream_link__reconcile()
+    if self.plan.is__hub:
+      self.volume__apply()
+
+  # ---- the hub's devices
+
+  def list__device_now(self):
+    """
+    The sound devices of the hub's PipeWire now: each sink and source not
+    Account-Tree's own, as dictionaries of node_name, kind, description and
+    is__default, by node name.
+    """
+    default = {"sink": self.default__name("default.audio.sink") ,"source": self.default__name("default.audio.source")}
+    result = []
+    for i ,o in self.graph.of_type(":Node"):
+      props = o["props"]
+      kind = {"Audio/Sink": "sink" ,"Audio/Source": "source" ,"Audio/Source/Virtual": "source"}.get(props.get("media.class"))
+      name = props.get("node.name")
+      if kind is None or not name or is__marked(props): continue
+      result.append({"node_name": name ,"kind": kind
+                     ,"description": props.get("node.description") or props.get("node.nick") or name
+                     ,"is__default": name == default[kind]})
+    return sorted(result ,key=lambda d: d["node_name"])
+
+  def default__name(self ,key):
+    "the node name the default metadata gives for key, as default.audio.sink, or None"
+    for _ ,o in self.graph.of_type(":Metadata"):
+      if (o.get("props") or {}).get("metadata.name") != "default": continue
+      for entry in o.get("metadata") or []:
+        if entry.get("subject") == 0 and entry.get("key") == key:
+          value = entry.get("value")
+          if isinstance(value ,dict): return value.get("name")
+          if isinstance(value ,str):
+            try: return json.loads(value).get("name")
+            except ValueError: return value
+    return None
+
+  def device__report(self):
+    """
+    Report the hub's devices to the records when they changed since the last
+    report: a device plugged in or out, or the default changed. The records
+    keep a row for each device the storage has seen, on any system.
+    """
+    list__device = self.list__device_now()
+    if list__device == self.device__reported: return
+    self.device__reported = list__device
+    try:
+      self.report(list__device)
+      self.log(f"reported {len(list__device)} devices: " + ", ".join(d["node_name"] for d in list__device))
+    except Exception as error:
+      self.log(f"could not report the devices: {error}")
+
+  def device_link__reconcile(self):
+    """
+    Link each device on a bus end in the plan, when it is on this system:
+    the bus's monitor to a sink's playback ports, a source's capture ports to
+    the bus's input, channel by channel, a mono device on both channels.
+    Remove a link between a bus and a device the plan does not join.
+    """
+    map__node_id = {o["props"].get("node.name"): i for i ,o in self.graph.of_type(":Node")}
+    list__port = []
+    for i ,o in self.graph.of_type(":Port"):
+      node = o["props"].get("node.id" ,o["info"].get("node-id"))
+      name = o["props"].get("port.name") or ""
+      channel = (o["props"].get("audio.channel") or name.rpartition("_")[2]).upper()
+      is__monitor = str(o["props"].get("port.monitor" ,"")).lower() in ("true" ,"1")
+      list__port.append((i ,node ,o["info"].get("direction") ,channel ,is__monitor))
+    def ports(node ,direction ,is__monitor=None):
+      "the ports of node in direction, as (id ,channel); with is__monitor, only those whose monitor flag is that"
+      return [(i ,c) for i ,n ,d ,c ,m in list__port if n == node and d == direction and is__monitor in (None ,m)]
+    desired = set()
+    set__device_node = set()
+    for device ,kind ,bus in self.plan.device:
+      node ,bus_node = map__node_id.get(device) ,map__node_id.get(bus)
+      if node is None or bus_node is None: continue
+      set__device_node.add(node)
+      # a source's outputs are its signal, whether or not it marks them as
+      # monitor ports, as a virtual source does
+      if kind == "sink":
+        source__port ,target__port = ports(bus_node ,"output" ,True) or ports(bus_node ,"output") ,ports(node ,"input")
+      else:
+        source__port ,target__port = ports(node ,"output") ,ports(bus_node ,"input")
+      for out ,c__out in source__port:
+        for in_ ,c__in in target__port:
+          if c__out == c__in or "MONO" in (c__out ,c__in):
+            desired.add((out ,in_))
+    set__bus_node = {i for n ,i in map__node_id.items() if n and n.startswith("Account-Tree.bus.")}
+    now = set()
+    for _ ,o in self.graph.of_type(":Link"):
+      info = o["info"]
+      ends = {info.get("output-node-id") ,info.get("input-node-id")}
+      # a bus and a device, which is a sink or a source not Account-Tree's
+      # own; a stream, a Stream/* node, is not a device
+      if ends & set__bus_node and not ends <= set__bus_node:
+        other = (ends - set__bus_node).pop() if ends - set__bus_node else None
+        props = (self.graph.object.get(other) or {}).get("props") or {}
+        if props.get("media.class") in ("Audio/Sink" ,"Audio/Source" ,"Audio/Source/Virtual") and not is__marked(props):
+          now.add((info.get("output-port-id") ,info.get("input-port-id")))
+    for out ,in_ in sorted(desired - now):
+      self.port__link(out ,in_ ,"device")
+    for out ,in_ in sorted(now - desired):
+      if subprocess.run(["pw-link" ,"-d" ,str(out) ,str(in_)] ,stdin=subprocess.DEVNULL ,capture_output=True).returncode == 0:
+        self.log(f"unlinked device port {out} -> {in_}")
+
+  def volume__apply(self):
+    """
+    Give each producer its volume, when its node is new or its volume
+    changed: a bus's or a tunnel's channel volumes and mute, set on the node;
+    a source device's through WirePlumber, wpctl, whose percent is the
+    desktop's own; each of the hub's own streams' channel volumes.
+    """
+    map__node_id = {o["props"].get("node.name"): i for i ,o in self.graph.of_type(":Node")}
+    def channel__count(node):
+      n = sum(1 for _ ,o in self.graph.of_type(":Port") if o["props"].get("node.id" ,o["info"].get("node-id")) == node)
+      return max(n ,1)
+    def props(node ,percent ,is__mute):
+      gain = gain__of(percent)
+      volume = ", ".join([f"{gain:.6f}"] * channel__count(node))
+      return subprocess.run(["pw-cli" ,"set-param" ,str(node) ,"Props"
+                             ,f"{{ mute: {'true' if is__mute else 'false'}, channelVolumes: [ {volume} ] }}"]
+                            ,stdin=subprocess.DEVNULL ,capture_output=True).returncode == 0
+    def wpctl(node ,percent ,is__mute):
+      a = subprocess.run(["wpctl" ,"set-volume" ,str(node) ,f"{percent / 100:.2f}"] ,stdin=subprocess.DEVNULL ,capture_output=True)
+      b = subprocess.run(["wpctl" ,"set-mute" ,str(node) ,"1" if is__mute else "0"] ,stdin=subprocess.DEVNULL ,capture_output=True)
+      return a.returncode == 0 and b.returncode == 0
+    list__target = []
+    for key ,value in self.plan.volume.items():
+      if key[0] == "own":
+        list__target += [(i ,value ,props ,"its own program") for i in self.map__stream]
+      else:
+        node = map__node_id.get(key[1])
+        if node is not None:
+          list__target.append((node ,value ,wpctl if key[0] == "device" else props ,key[1]))
+    for node ,(percent ,is__mute) ,setter ,what in list__target:
+      if self.volume__applied.get(node) == (percent ,is__mute): continue
+      if setter(node ,percent ,is__mute):
+        self.volume__applied[node] = (percent ,is__mute)
+        self.log(f"set the volume of {what}: {percent}%{' muted' if is__mute else ''}")
 
   def link__reconcile(self):
     """
@@ -437,8 +619,7 @@ class Router:
     now = self.graph.link()
     for out ,in_ in sorted(self.plan.link - now):
       if out in name and in_ in name:
-        if subprocess.run(["pw-link" ,out ,in_] ,stdin=subprocess.DEVNULL ,capture_output=True).returncode == 0:
-          self.log(f"linked {out} -> {in_}")
+        self.port__link(out ,in_ ,"planned")
     set__managed = {port.rpartition(":")[0] for pair in self.plan.link for port in pair}
     for out ,in_ in sorted(now - self.plan.link):
       if out.rpartition(":")[0] not in set__managed or in_.rpartition(":")[0] not in set__managed: continue
@@ -453,12 +634,18 @@ class Router:
         self.log(f"unlinked {out} -> {in_}")
 
   def target__of(self ,media_class ,binary):
-    "the node a new stream is to be given as its target"
+    """
+    The nodes a new stream is to reach: those of the lines that match it,
+    each line with is__every adding its target, the first line without it
+    ending the search; the bit bucket when none matches.
+    """
     end = "gather" if media_class == CLASS__PLAYING else "broadcast"
-    for rule_end ,target ,pattern in self.plan.rule:
+    list__target = []
+    for rule_end ,target ,pattern ,is__every in self.plan.rule:
       if rule_end == end and pattern.fullmatch(binary or ""):
-        return target
-    return NODE__BIT_BUCKET_SINK if end == "gather" else NODE__BIT_BUCKET_SOURCE
+        if target not in list__target: list__target.append(target)
+        if not is__every: break
+    return list__target or [NODE__BIT_BUCKET_SINK if end == "gather" else NODE__BIT_BUCKET_SOURCE]
 
   def stream__route(self):
     if not self.plan.node: return
@@ -470,18 +657,19 @@ class Router:
       present.add(i)
       if i in self.set__routed: continue
       binary = self.graph.binary__of(props)
-      target = self.target__of(media_class ,binary)
+      list__target = self.target__of(media_class ,binary)
+      target = ", ".join(list__target)
       is__playing = media_class == CLASS__PLAYING
       bucket = NODE__BIT_BUCKET_SINK if is__playing else NODE__BIT_BUCKET_SOURCE
       if self.plan.is__hub:
         # in the hub the stream's target is the bit bucket, so WirePlumber
-        # does not take it to the chosen device, and the router links it to
-        # the bus as well; a bus is not a node WirePlumber links
+        # does not take it to a device, and the router links it to the
+        # buses as well; a bus is not a node WirePlumber links
         metadata = bucket
-        self.map__stream[i] = ([bucket] + ([target] if target != bucket else []) ,is__playing)
+        self.map__stream[i] = ([bucket] + [t for t in list__target if t != bucket] ,is__playing)
       else:
-        metadata = target
-        self.map__stream[i] = ([target] ,is__playing)
+        metadata = list__target[0]
+        self.map__stream[i] = (list__target ,is__playing)
       # the form WirePlumber's own documents give: the default metadata, and
       # the target's node name typed Spa:String
       done = subprocess.run(["pw-metadata" ,"-n" ,"default" ,str(i) ,"target.object" ,metadata ,"Spa:String"]
@@ -542,8 +730,30 @@ class Router:
           if other not in map__allowed[stream] and pair not in desired:
             self.stream_link__remove(pair ,map__node_name.get(stream) ,map__node_name.get(other))
     for out ,in_ in sorted(desired - now):
-      if subprocess.run(["pw-link" ,str(out) ,str(in_)] ,stdin=subprocess.DEVNULL ,capture_output=True).returncode == 0:
-        self.log(f"linked stream port {out} -> {in_}")
+      self.port__link(out ,in_ ,"stream")
+
+  def port__link(self ,out ,in_ ,what):
+    """
+    Link two ports, by id or by node.name:port.name. A link that fails is tried a few times at most
+    until the next reload: each try is a client of PipeWire, which pw-dump
+    reports, which would have the router try again at once, without end.
+    """
+    pair = (out ,in_)
+    count = self.count__link_fail.get(pair ,0)
+    if count >= LINK_FAIL__MAX: return
+    done = subprocess.run(["pw-link" ,str(out) ,str(in_)] ,stdin=subprocess.DEVNULL ,capture_output=True ,text=True)
+    if done.returncode == 0:
+      self.count__link_fail.pop(pair ,None)
+      self.log(f"linked {what} {out} -> {in_}")
+      return
+    if "File exists" in done.stderr:
+      # linked already, as the graph read when the link was made shows only
+      # a moment later: nothing to do, and nothing to try again
+      self.count__link_fail[pair] = LINK_FAIL__MAX
+      return
+    self.count__link_fail[pair] = count + 1
+    if count + 1 == LINK_FAIL__MAX:
+      self.log(f"left the {what} link {out} -> {in_}, which failed {LINK_FAIL__MAX} times: {done.stderr.strip()}")
 
   def stream_link__remove(self ,pair ,stream ,other):
     "remove a link of a routed stream to a node it is not to reach, a few times at most"
@@ -610,10 +820,15 @@ class Router:
       return
     self.plan = plan__of(route ,self.name)
     self.count__unlink = {}
+    self.count__link_fail = {}
     self.node__apply()
     self.tunnel__apply()
     self.set__routed = set()
     self.map__stream = {}
+    self.volume__applied = {}
+    # a reload follows a change to the records, as the tree first being
+    # configured: the devices are reported again
+    self.device__reported = None
     self.reconcile()
     self.log(f"reloaded: {len(self.plan.tunnel)} processes, {len(self.plan.link)} links, {len(self.plan.rule)} rules")
 

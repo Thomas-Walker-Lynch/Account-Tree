@@ -85,11 +85,22 @@ Usage: Account-Tree <command> [argument ...]
                        programs and every account below it; self for its own
                        programs alone. Set by <account> itself or an account
                        above it; on until turned off
-  sound device issue|revoke @output|@input grant
-  sound device issue|revoke @output <bus> broadcast
-  sound device issue|revoke @input <bus> gather
-                       for the login account: turn a device's switch on or off,
-                       or put the device on a bus end, or take it off
+  sound device issue|revoke <device> grant
+  sound device issue|revoke <device> <bus> gather|broadcast
+                       for the login account: turn a device row's switch on or
+                       off, or put the device on a bus end, or take it off; the
+                       device by its node name, as sound show lists it, a sink
+                       on broadcast ends and a source on gather ends. Its switch
+                       is not turned on while the device is not on this system
+  sound volume <account> <volume> [<limit>] [mute|unmute]
+  sound device volume <device> <volume> [<limit>] [mute|unmute]
+                       the volume of a signal producer: what an account's
+                       programs produce, set by the account or one above it; or
+                       a source device's, an input's, set by the login account.
+                       In percent, 100 as produced, at most its limit
+  sound device delete <device>
+                       for the login account: delete the row of a device that
+                       is not on this system
   sound connection show <account>
                        print the connection table of <account>
   sound connection set <account> <file>
@@ -102,12 +113,20 @@ Usage: Account-Tree <command> [argument ...]
   sound connection reset <account>
                        put back the default connection table of <account>
   sound bus show       print the buses of this account's tree
-  sound bus make [<bus>]
-                       make a bus, by default the one past the highest; for the
-                       login account
-  sound bus remove <bus>
-                       remove a bus no connection table names; for the login
+  sound bus add [<bus>]
+                       add a bus right of <bus>, or at the right end, numbered
+                       one past the highest in use or retired; for the login
                        account
+  sound bus remove <bus>
+                       delete a bus, retiring its number; a connection line
+                       naming it becomes a comment; for the login account
+  sound bus enable|disable <bus>
+                       a disabled bus keeps its connections, and nothing passes
+                       through it; for the login account
+  sound bus renumber   number the buses 1, 2, 3 from left to right
+  sound bus volume <bus> <volume> [<limit>] [mute|unmute]
+                       a bus's broadcast volume, in percent, 100 as gathered, at
+                       most its limit, by default 100; for the login account
   sound bus link|unlink <bus> <bus>
                        add the first bus's sum to the second: link its
                        broadcast end to the second's gather end, or unlink
@@ -415,9 +434,11 @@ def request_error(error):
   return 1
 
 def sound__print_bus(sound):
-  print("bus")
+  print("bus, left to right")
   for bus in sound["list__bus"]:
-    print(f"  {bus['number']:>3}  gather: {', '.join(bus['list__gather']) or '-'}"
+    state = "disabled" if bus["is__off"] else f"volume {bus['volume__percent']}% limit {bus['limit__percent']}%"
+    if bus["is__mute"]: state += " muted"
+    print(f"  {bus['number']:>3}  {state}    gather: {', '.join(bus['list__gather']) or '-'}"
           f"    broadcast: {', '.join(bus['list__broadcast']) or '-'}")
 
 def sound__print_link(sound):
@@ -449,6 +470,8 @@ def sound__print(sound ,name):
   print("  " + " " * width + "".join(f"{p:<16}" for p in list__permit))
   for r in sound["list__row"]:
     print(f"  {r['name']:<{width}}" + "".join(f"{m['mark']:<16}" for m in r["list__mark"]))
+    if r["kind"] == "device":
+      print(f"    {r['description']}{'' if r['is__present'] else ', not on this system'}")
   sound__print_link(sound)
   sound__print_connection(sound ,name)
 
@@ -460,6 +483,27 @@ def sound__print_connection(sound ,name):
   for line in sound["connection"].splitlines():
     print(f"  {line}")
 
+def volume__parse(list__word ,current):
+  """
+  (volume ,limit ,is__mute) from the words after a producer: a percent, then
+  a limit, mute or unmute, each kept as current has it when not given; None,
+  with the error printed, when a word is none of these.
+  """
+  volume ,limit ,is__mute = current["volume__percent"] ,current["limit__percent"] ,current["is__mute"]
+  list__number = []
+  for w in list__word:
+    if w in ("mute" ,"unmute"):
+      is__mute = w == "mute"
+    elif w.isdigit():
+      list__number.append(int(w))
+    else:
+      print(f"Error: {w!r} is neither a percent, mute nor unmute." ,file=sys.stderr); return None
+  if len(list__number) > 2:
+    print("Error: a volume is given a volume and a limit at most." ,file=sys.stderr); return None
+  if list__number: volume = list__number[0]
+  if len(list__number) == 2: limit = list__number[1]
+  return volume ,limit ,is__mute
+
 def bus__number(sound ,text):
   "the number of the bus text names, by its number, or None"
   for bus in sound["list__bus"]:
@@ -469,8 +513,8 @@ def bus__number(sound ,text):
 
 def command__sound(rest):
   import Request·Composer as composer
-  if not rest or rest[0] not in ("show" ,"on" ,"off" ,"permit" ,"device" ,"connection" ,"bus" ,"probe"):
-    print("Error: sound is given show, on, off, permit, device, connection, bus or probe; run Account-Tree for the forms."
+  if not rest or rest[0] not in ("show" ,"on" ,"off" ,"permit" ,"device" ,"connection" ,"bus" ,"probe" ,"volume"):
+    print("Error: sound is given show, on, off, permit, device, connection, bus, volume or probe; run Account-Tree for the forms."
           ,file=sys.stderr)
     return 1
   word ,rest = rest[0] ,rest[1:]
@@ -490,9 +534,33 @@ def command__sound(rest):
       if name is None: return 1
       sound__print(composer.sound_show(name) ,name)
       return 0
+    if word == "volume" or (word == "device" and rest[:1] == ["volume"]):
+      if word == "device": rest = rest[1:]
+      if len(rest) < 2:
+        print("Error: a volume is given a producer, then a percent, then a limit, mute or unmute." ,file=sys.stderr); return 1
+      if word == "volume":
+        name = account_name(rest[0])
+        if name is None: return 1
+        row = next((r for r in composer.sound_show(name)["list__row"] if r["name"] == name) ,None)
+      else:
+        name = rest[0]
+        row = next((r for r in composer.sound_show(current)["list__row"] if r["name"] == name) ,None)
+      if row is None:
+        print(f"Error: {rest[0]!r} is not a signal producer of this tree." ,file=sys.stderr); return 1
+      setting = volume__parse(rest[1:] ,row)
+      if setting is None: return 1
+      if word == "volume":
+        report(composer.sound_account_volume_set(name ,*setting))
+      else:
+        report(composer.sound_device_volume_set(name ,*setting))
+      return 0
     if word == "device":
+      if len(rest) == 2 and rest[0] == "delete":
+        report(composer.sound_device_delete(rest[1]))
+        return 0
       if len(rest) not in (3 ,4) or rest[0] not in ("issue" ,"revoke"):
-        print("Error: sound device is given issue|revoke @output|@input grant, or issue|revoke <device> <bus> <end>." ,file=sys.stderr)
+        print("Error: sound device is given issue|revoke <device> grant, issue|revoke <device> <bus> <end>, or delete <device>."
+              ,file=sys.stderr)
         return 1
       verb ,device ,rest = rest[0] ,rest[1] ,rest[2:]
       if rest == ["grant"]:
@@ -571,8 +639,9 @@ def command__sound(rest):
       report(composer.sound_connection_set(name ,text))
       return 0
     # bus
-    if not rest or rest[0] not in ("show" ,"make" ,"remove" ,"link" ,"unlink"):
-      print("Error: sound bus is given show, make, remove, link or unlink." ,file=sys.stderr); return 1
+    if not rest or rest[0] not in ("show" ,"add" ,"remove" ,"enable" ,"disable" ,"renumber" ,"volume" ,"link" ,"unlink"):
+      print("Error: sound bus is given show, add, remove, enable, disable, renumber, volume, link or unlink." ,file=sys.stderr)
+      return 1
     verb ,rest = rest[0] ,rest[1:]
     if verb == "show":
       if rest:
@@ -591,21 +660,33 @@ def command__sound(rest):
           print(f"Error: the tree has no bus {text!r}." ,file=sys.stderr); return 1
       report(composer.sound_bus_link(number__from ,number__to ,verb == "link"))
       return 0
-    if verb == "make":
-      if len(rest) > 1 or (rest and not rest[0].isdigit()):
-        print("Error: sound bus make is given a bus number, or nothing for the one past the highest." ,file=sys.stderr); return 1
+    if verb == "renumber":
       if rest:
-        number = int(rest[0])
-      else:
-        number = max((bus["number"] for bus in composer.sound_show(current)["list__bus"]) ,default=0) + 1
-      report(composer.sound_bus_make(number))
+        print("Error: sound bus renumber is given nothing more." ,file=sys.stderr); return 1
+      report(composer.sound_bus_renumber())
       return 0
-    if len(rest) != 1:
-      print("Error: sound bus remove is given one bus, by number." ,file=sys.stderr); return 1
-    number = bus__number(composer.sound_show(current) ,rest[0])
+    if verb == "add" and not rest:
+      report(composer.sound_bus_add(0))
+      return 0
+    if not rest:
+      print(f"Error: sound bus {verb} is given a bus, by number." ,file=sys.stderr); return 1
+    sound = composer.sound_show(current)
+    number = bus__number(sound ,rest[0])
     if number is None:
       print(f"Error: the tree has no bus {rest[0]!r}." ,file=sys.stderr); return 1
-    report(composer.sound_bus_remove(number))
+    if verb == "volume":
+      setting = volume__parse(rest[1:] ,next(b for b in sound["list__bus"] if b["number"] == number))
+      if setting is None: return 1
+      report(composer.sound_bus_volume_set(number ,*setting))
+      return 0
+    if len(rest) != 1:
+      print(f"Error: sound bus {verb} is given one bus, by number." ,file=sys.stderr); return 1
+    if verb == "add":
+      report(composer.sound_bus_add(number))
+    elif verb in ("enable" ,"disable"):
+      report(composer.sound_bus_enable(number ,verb == "enable"))
+    else:
+      report(composer.sound_bus_remove(number))
     return 0
   except composer.RequestError as error:
     return request_error(error)
