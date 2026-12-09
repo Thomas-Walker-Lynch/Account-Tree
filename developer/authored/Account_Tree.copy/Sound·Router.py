@@ -6,47 +6,60 @@ PipeWire, under the account. See document/design_audio.html.
 The router asks the request gate, with sound_route_show, what it is to do,
 at start, each time its tree's notice is written (Notice.py), and when told
 to reload (SIGHUP), and builds a plan from the answer. Reloading changes
-only what the new plan changes: a tunnel, a loopback or the node holder
-whose description is the same keeps running, so a reload does not interrupt
-the sound already flowing.
+only what the new plan changes: a tunnel or a node whose description is the
+same keeps running, so a reload does not interrupt the sound already
+flowing, and deleting one bus takes away that bus's node alone.
+
+The gasket. Every account of a tree configured for sound has two nodes that
+do not change: its gather node, a sink, the account's default output, into
+which every program of it plays; and its broadcast node, a source, its
+default input, from which every program of it records. WirePlumber links
+each new stream to the default node, its own work, and the router does not
+touch a program's stream. The gasket's nodes are made to linger: they stay
+in PipeWire when the router ends, and go only when PipeWire does, so a
+router started again, or new code installed, is not seen by any program.
+Everything the switches and permits change lies behind the gasket, between
+nodes Account-Tree makes.
+
+  in an account other than the login account
+    its gasket, linked to its two FIFOs: the gather node's monitor to a
+    pipe-tunnel capture stream that writes the gather FIFO; a pipe-tunnel
+    playback stream that reads the broadcast FIFO into the broadcast node.
+    The FIFOs are there whatever the switches and permits
 
   in the hub, the login account's PipeWire
-    a node for each bus, a null sink of media class Audio/Bus, which the
+    its own gasket
+    a node for each bus, a null node of media class Audio/Bus, which the
     sound settings do not list and WirePlumber does not link
-    for each FIFO of the tree, a pipe-tunnel: on a gather end, a playback
-    stream that reads the FIFO and that the router links into the bus; on a
-    broadcast end, a capture stream that the router links from the bus's
-    monitor and that writes the FIFO
-    for each device connection, a loopback: @output on a broadcast end,
-    from the bus's monitor to the hub's chosen output; @input on a gather
-    end, from the hub's chosen input into the bus. The device side of each
-    loopback is left to WirePlumber, so it follows the person's choice
-    the bit bucket, a null sink and a null source
-    the login account's program lines: each new stream of its own programs
-    is given the bit bucket as its target, so WirePlumber does not take it
-    to the chosen output, and the router links it within the hub to the bus
-    end its first matching line names; a stream no line names is left on
-    the bit bucket
+    for each other account of the tree, a pipe-tunnel playback stream
+    that reads its gather FIFO, and a pipe-tunnel capture stream that
+    writes its broadcast FIFO
+    the links of each account's bus ends in force: its gather stream, or
+    for the login account its gather node's monitor, into the bus's input;
+    the bus's monitor into its broadcast stream, or the login account's
+    broadcast node
+    the drain, a null node an account's gather stream is linked to while
+    it is on no bus, so its FIFO is read and does not fill
+    each device on a bus end: the bus's monitor to a sink's playback
+    ports, a source's capture ports to the bus's input
 
-  in another account's PipeWire
-    for each FIFO, a pipe-tunnel: a sink named for the bus on a gather end,
-    a source named for it on a broadcast end
-    the bit bucket, as the account's default output and input
-    its program lines, which the router matches each new stream against
-
-Each tunnel and loopback runs as a process of its own, pipewire -c <conf>,
-so one is started or stopped without restarting the account's PipeWire. The
-nodes are made by one pw-cli the router keeps running, so they go when the
-router does. The router watches the account's PipeWire with pw-dump --monitor:
-it makes the links the plan holds in the hub with pw-link, and removes a
-link between nodes the plan links that it does not hold, and gives each new stream of a program a target with pw-metadata,
-the bus end its first matching line names, or the bit bucket. It does not
-rely on WirePlumber following the target: it links the stream to its
-target itself, port to port by id, and removes a link of the stream to any
-other node, as to the chosen output WirePlumber gave it first. Should
-something keep making such a link, the router stops removing it after a
-few times, and says so. Streams Account-Tree makes carry the property
-account_tree.stream, and are left alone.
+Each tunnel runs as a process of its own, pipewire -c <conf>, so one is
+started or stopped without restarting the account's PipeWire. The buses and
+the drain are each made by a pw-cli of its own that the router keeps
+running, so each goes when the router does, and one is made or taken away
+without touching the others. After it takes a node or a tunnel away, the
+router links nothing until pw-dump has reported the objects gone: their ids
+are given to new objects, and a link made by an old id would join the wrong
+ports. A tunnel or node whose process runs while its node is not in the
+graph is started again, a few times at most. The router watches the
+account's PipeWire with pw-dump --monitor, makes the links the plan holds
+with pw-link, and removes a link between two of its own nodes that the plan
+does not hold. It keeps the gasket as the account's default output and
+input, as a person choosing another in the desktop's sound settings would
+take the account's programs past the patch panel. In the hub, a stream
+WirePlumber sent to a device, as it does for a program it remembers being
+moved there, is moved to the gasket once, through its target, the way a
+person moves it in a mixer, and WirePlumber remembers that instead.
 
   plan__of(route ,name)   the plan for a route, as sound_route_show answers
   Router                  carries out plans, from run() until stopped
@@ -60,15 +73,23 @@ import Notice
 
 PROP__MARK = "account_tree.stream"
 LIST__CHANNEL = ("FL" ,"FR")
-NODE__BIT_BUCKET_SINK = "Account-Tree.bit_bucket.sink"
-NODE__BIT_BUCKET_SOURCE = "Account-Tree.bit_bucket.source"
-PREFIX__NODE = "Account-Tree."
+GASKET__GATHER = "Account-Tree.gasket.gather"         # an account's default output
+GASKET__BROADCAST = "Account-Tree.gasket.broadcast"   # an account's default input
+NODE__DRAIN = "Account-Tree.drain"
+PRIORITY__GASKET = 3000    # above any device, so the gasket is the default where nothing chose
 CLASS__PLAYING = "Stream/Output/Audio"
 CLASS__CAPTURING = "Stream/Input/Audio"
+LIST__CLASS__DEVICE = ("Audio/Sink" ,"Audio/Source" ,"Audio/Source/Virtual")
+KEY__DEFAULT = {"sink": "default.configured.audio.sink" ,"source": "default.configured.audio.source"}
 SECOND__RETRY = 2.0
 SECOND__POLL = 5.0
 UNLINK__MAX = 3
 LINK_FAIL__MAX = 3         # a link that fails is tried this many times until the next reload
+MOVE__MAX = 3              # a stream is moved to the gasket this many times at most
+SECOND__GONE_WAIT = 3.0    # the longest the router waits for pw-dump to report objects it took away
+SECOND__HELD_GRACE = 5.0   # how long a tunnel or node holder has to make its node before it is missed
+SECOND__GASKET_WAIT = 3.0  # how long a gasket node asked for has to appear before it is asked for again
+HELD_RESTART__MAX = 3      # how many times a tunnel or node holder whose node went is started again until the next reload
 
 
 # --------------------------------------------------------------------------------
@@ -78,17 +99,13 @@ def node__bus(number):
   "in the hub, the node of bus number"
   return f"Account-Tree.bus.{number}"
 
-def node__end(number ,end):
-  "in another account, the sink or source of one end of bus number"
-  return f"Account-Tree.bus.{number}.{end}"
+def node__tunnel(account ,end):
+  "in the hub, the stream of an account's FIFO for an end"
+  return f"Account-Tree.{end}.{account}"
 
-def node__tunnel(account ,number ,end):
-  "in the hub, the stream of one account's FIFO for one end of bus number"
-  return f"Account-Tree.{end}.{account}.{number}"
-
-def node__device(device ,number):
-  "in the hub, the loopback side the router links, for a device on bus number"
-  return f"Account-Tree.{device.lstrip('@')}.{number}"
+def node__fifo(end):
+  "in an account other than the login account, the stream of its FIFO for an end"
+  return f"Account-Tree.fifo.{end}"
 
 def quote(text):
   "a string in PipeWire's configuration syntax"
@@ -100,45 +117,48 @@ def quote(text):
 
 class Plan:
   """
-  What the router is to run: tunnel, configuration text by key, one process
-  each; node, the properties of each node pw-cli makes; link, the pairs of
-  ports to link, output then input, each written node.name:port.name; rule,
-  the program lines in order, as (end ,node to target ,pattern ,is__every),
-  a line with is__every adding its target to the others that match, one
-  without it ending the search; in the hub, device, each device on a bus
-  end, as (device node name ,kind ,bus node name), and volume, each
-  producer's volume, as (percent ,is__mute), by where it is set: ("node"
-  ,node name) for a bus or an account's tunnel into the hub, set on the
-  node; ("device" ,node name) for a source device, set through WirePlumber,
-  as the desktop sets a device's volume; and ("own" ,) for the hub's own
-  programs, set on each of their streams.
+  What the router is to run: gasket, the properties of each gasket node,
+  made if missing and never taken away; node, the properties of each node
+  the router holds, by name; tunnel, configuration text by key, one process
+  each, and tunnel_node, the node name each makes; link, the pairs of ports
+  to link, output then input, each written node.name:port.name; in the hub,
+  device, each device on a bus end, as (device node name ,kind ,bus node
+  name), and volume, each producer's volume, as (percent ,is__mute), by
+  where it is set: ("node" ,node name) for a bus, an account's gather
+  stream or the login account's gather node, set on the node; ("device"
+  ,node name) for a source device, set through WirePlumber, as the desktop
+  sets a device's volume.
   """
   def __init__(self):
     self.is__hub = False
+    self.gasket = {}
+    self.node = {}
     self.tunnel = {}
-    self.node = []
+    self.tunnel_node = {}
     self.link = set()
-    self.rule = []
     self.device = []
     self.volume = {}
 
   def text(self):
     "the plan, to read"
-    line = [f"hub: {'yes' if self.is__hub else 'no'}" ,"node"]
+    line = [f"hub: {'yes' if self.is__hub else 'no'}" ,"gasket"]
+    line += [f"  {n}" for n in self.gasket] or ["  -"]
+    line += ["node"]
     line += [f"  {n}" for n in self.node] or ["  -"]
     line += ["process"]
-    line += [f"  {key}" for key in sorted(self.tunnel)] or ["  -"]
+    line += [f"  {key} -> {self.tunnel_node[key]}" for key in sorted(self.tunnel)] or ["  -"]
     line += ["link"]
     line += [f"  {o} -> {i}" for o ,i in sorted(self.link)] or ["  -"]
-    line += ["rule"]
-    line += [f"  {end:<10} {pattern.pattern:<30} -> {target}{'  (every)' if is__every else ''}"
-             for end ,target ,pattern ,is__every in self.rule] or ["  -"]
     if self.is__hub:
       line += ["device"]
       line += [f"  {kind:<7} {device} <-> {bus}" for device ,kind ,bus in self.device] or ["  -"]
       line += ["volume"]
       line += [f"  {' '.join(key)}: {percent}%{' muted' if is__mute else ''}" for key ,(percent ,is__mute) in sorted(self.volume.items())] or ["  -"]
     return "\n".join(line)
+
+  def set__node_name(self):
+    "the names of every node the plan holds: the router's own, to link and unlink among"
+    return set(self.gasket) | set(self.node) | set(self.tunnel_node.values())
 
 def conf__module(name ,args):
   "the configuration of a pipewire -c process that loads one module, with args in PipeWire's syntax"
@@ -151,12 +171,19 @@ def conf__module(name ,args):
           f"    args = {args} }}\n"
           "]\n")
 
-def node__null(name ,description ,media_class ,priority ,more=""):
-  "the properties pw-cli is given to make a null node"
+def conf__tunnel(mode ,path ,node_name ,description):
+  "a pipewire -c process's configuration: a pipe-tunnel stream on a FIFO, which WirePlumber does not link"
+  return conf__module("libpipewire-module-pipe-tunnel"
+    ,f"{{ tunnel.mode = {mode} pipe.filename = {quote(path)}"
+     f" stream.props = {{ node.name = {quote(node_name)} node.description = {quote(description)}"
+     f" node.autoconnect = false {PROP__MARK} = true }} }}")
+
+def node__null(name ,description ,media_class ,priority ,more="" ,is__linger=False):
+  "the properties pw-cli is given to make a null node; a lingering one stays when the pw-cli that made it ends"
   return ("{ factory.name = support.null-audio-sink"
           f" node.name = {quote(name)} node.description = {quote(description)}"
           f" media.class = {quote(media_class)} audio.position = [ FL FR ]"
-          f" priority.session = {priority} {PROP__MARK} = true object.linger = false{more} }}")
+          f" priority.session = {priority} {PROP__MARK} = true object.linger = {'true' if is__linger else 'false'}{more} }}")
 
 def gain__of(percent):
   """
@@ -169,86 +196,91 @@ def gain__of(percent):
 def plan__of(route ,name):
   """
   The plan for the system account name, from route, the value
-  sound_route_show answers; an empty plan for None.
+  sound_route_show answers; an empty plan for None, or for a tree not
+  configured for sound, whose accounts' sound is left as it is.
   """
   plan = Plan()
-  if route is None:
+  if route is None or not route.get("is__configured"):
     return plan
   plan.is__hub = route["is__hub"]
-  map__bus = {bus["number"]: f"bus {bus['number']}" for bus in route["list__bus"]}
-  # the bit bucket: the default output and input of an account other than
-  # the login account, whose defaults are the person's chosen devices
-  priority = 1 if plan.is__hub else 2000
-  plan.node.append(node__null(NODE__BIT_BUCKET_SINK ,"bit bucket" ,"Audio/Sink" ,priority))
-  plan.node.append(node__null(NODE__BIT_BUCKET_SOURCE ,"bit bucket" ,"Audio/Source/Virtual" ,priority))
-  if plan.is__hub:
+  # the gasket: the gather node's monitor carries what the account's
+  # programs play, and follows the node's volume
+  plan.gasket[GASKET__GATHER] = node__null(GASKET__GATHER ,"Account-Tree gather" ,"Audio/Sink" ,PRIORITY__GASKET
+                                           ," monitor.channel-volumes = true" ,is__linger=True)
+  plan.gasket[GASKET__BROADCAST] = node__null(GASKET__BROADCAST ,"Account-Tree broadcast" ,"Audio/Source/Virtual"
+                                              ,PRIORITY__GASKET ,is__linger=True)
+  if not plan.is__hub:
+    for fifo in route["list__fifo"]:
+      end = fifo["end"]
+      key = f"fifo.{end}"
+      plan.tunnel_node[key] = node__fifo(end)
+      if end == "gather":
+        plan.tunnel[key] = conf__tunnel("capture" ,fifo["path"] ,node__fifo(end) ,"Account-Tree gather FIFO")
+        plan.link |= {(f"{GASKET__GATHER}:monitor_{c}" ,f"{node__fifo(end)}:input_{c}") for c in LIST__CHANNEL}
+      else:
+        plan.tunnel[key] = conf__tunnel("playback" ,fifo["path"] ,node__fifo(end) ,"Account-Tree broadcast FIFO")
+        plan.link |= {(f"{node__fifo(end)}:output_{c}" ,f"{GASKET__BROADCAST}:input_{c}") for c in LIST__CHANNEL}
+    return plan
+  set__bus = {bus["number"] for bus in route["list__bus"]}
+  for number in sorted(set__bus):
     # a bus's broadcast end is its monitor; monitor.channel-volumes makes
     # the bus's volume apply to it
-    for number ,description in sorted(map__bus.items()):
-      plan.node.append(node__null(node__bus(number) ,description ,"Audio/Bus" ,0 ," monitor.channel-volumes = true"))
-    # each producer's volume, where it is set
-    list__fifo_gather = [f for f in route["list__fifo"] if f["end"] == "gather"]
-    for v in route.get("list__volume" ,[]):
-      value = (min(v["volume__percent"] ,v["limit__percent"]) ,v["is__mute"])
-      if v["kind"] == "bus":
-        plan.volume[("node" ,node__bus(int(v["name"])))] = value
-      elif v["kind"] == "device":
-        plan.volume[("device" ,v["name"])] = value
-      elif v["name"] == name:
-        plan.volume[("own" ,)] = value
-      else:
-        for f in list__fifo_gather:
-          if f["account"] == v["name"]:
-            plan.volume[("node" ,node__tunnel(v["name"] ,f["bus__number"] ,"gather"))] = value
-    for fifo in route["list__fifo"]:
-      number ,end = fifo["bus__number"] ,fifo["end"]
-      stream = node__tunnel(fifo["account"] ,number ,end)
-      mode = "playback" if end == "gather" else "capture"
-      plan.tunnel[f"{end}.{fifo['account']}.{number}"] = conf__module("libpipewire-module-pipe-tunnel"
-        ,f"{{ tunnel.mode = {mode} pipe.filename = {quote(fifo['path'])}"
-         f" stream.props = {{ node.name = {quote(stream)} node.description = {quote(fifo['account'] + ' on ' + map__bus.get(number ,str(number)))}"
-         f" node.autoconnect = false node.dont-reconnect = true {PROP__MARK} = true }} }}")
-      for c in LIST__CHANNEL:
-        if end == "gather":
-          plan.link.add((f"{stream}:output_{c}" ,f"{node__bus(number)}:input_{c}"))
-        else:
-          plan.link.add((f"{node__bus(number)}:monitor_{c}" ,f"{stream}:input_{c}"))
-    # a bus's sum added to another bus: its monitor linked to the other's
-    # input; a link in a loop is not in the route
-    for link in route.get("list__bus_link" ,[]):
-      if link["from"] in map__bus and link["to"] in map__bus and link["from"] != link["to"]:
-        for c in LIST__CHANNEL:
-          plan.link.add((f"{node__bus(link['from'])}:monitor_{c}" ,f"{node__bus(link['to'])}:input_{c}"))
-    # each device on a bus end: a sink hears the bus's monitor, a source
-    # feeds the bus's input; the router links those on this system
-    for device in route["list__device"]:
-      if device["bus__number"] not in map__bus: continue
-      kind = "sink" if device["end"] == "broadcast" else "source"
-      plan.device.append((device["device"] ,kind ,node__bus(device["bus__number"])))
-    # the hub's own programs: each line names a bus node of the hub itself
-    for line in route["list__line"]:
-      if line["bus__number"] not in map__bus: continue
-      try:
-        pattern = re.compile(line["pattern"])
-      except re.error:
-        continue
-      plan.rule.append((line["end"] ,node__bus(line["bus__number"]) ,pattern ,line.get("is__every" ,False)))
-    return plan
+    plan.node[node__bus(number)] = node__null(node__bus(number) ,f"bus {number}" ,"Audio/Bus" ,0 ," monitor.channel-volumes = true")
+  # each other account's FIFOs
   for fifo in route["list__fifo"]:
-    number ,end = fifo["bus__number"] ,fifo["end"]
-    mode = "sink" if end == "gather" else "source"
-    plan.tunnel[f"{end}.{number}"] = conf__module("libpipewire-module-pipe-tunnel"
-      ,f"{{ tunnel.mode = {mode} pipe.filename = {quote(fifo['path'])}"
-       f" stream.props = {{ node.name = {quote(node__end(number ,end))} node.description = {quote(map__bus.get(number ,str(number)))}"
-       f" priority.session = 1000 {PROP__MARK} = true }} }}")
-  set__reached = {(f["bus__number"] ,f["end"]) for f in route["list__fifo"]}
-  for line in route["list__line"]:
-    if (line["bus__number"] ,line["end"]) not in set__reached: continue
-    try:
-      pattern = re.compile(line["pattern"])
-    except re.error:
-      continue
-    plan.rule.append((line["end"] ,node__end(line["bus__number"] ,line["end"]) ,pattern ,line.get("is__every" ,False)))
+    account ,end = fifo["account"] ,fifo["end"]
+    key = f"{end}.{account}"
+    plan.tunnel_node[key] = node__tunnel(account ,end)
+    plan.tunnel[key] = conf__tunnel("playback" if end == "gather" else "capture" ,fifo["path"] ,node__tunnel(account ,end)
+                                    ,f"{account} {end}")
+  # each account's bus ends in force: what it gathers into the bus's input,
+  # the bus's monitor to what it hears
+  set__gathering = set()
+  for c in route["list__connection"]:
+    account ,number ,end = c["account"] ,c["bus__number"] ,c["end"]
+    if number not in set__bus: continue
+    is__own = account == name
+    for ch in LIST__CHANNEL:
+      if end == "gather":
+        out = f"{GASKET__GATHER}:monitor_{ch}" if is__own else f"{node__tunnel(account ,end)}:output_{ch}"
+        plan.link.add((out ,f"{node__bus(number)}:input_{ch}"))
+      else:
+        in_ = f"{GASKET__BROADCAST}:input_{ch}" if is__own else f"{node__tunnel(account ,end)}:input_{ch}"
+        plan.link.add((f"{node__bus(number)}:monitor_{ch}" ,in_))
+    if end == "gather" and not is__own:
+      set__gathering.add(account)
+  # an account's gather stream on no bus is linked to the drain, so the hub
+  # reads its FIFO and the FIFO does not fill with sound heard late
+  list__drained = [f["account"] for f in route["list__fifo"] if f["end"] == "gather" and f["account"] not in set__gathering]
+  if list__drained:
+    plan.node[NODE__DRAIN] = node__null(NODE__DRAIN ,"Account-Tree drain" ,"Audio/Bus" ,0)
+    for account in list__drained:
+      plan.link |= {(f"{node__tunnel(account ,'gather')}:output_{ch}" ,f"{NODE__DRAIN}:input_{ch}") for ch in LIST__CHANNEL}
+  # a bus's sum added to another bus: its monitor linked to the other's
+  # input; a link in a loop is not in the route
+  for link in route.get("list__bus_link" ,[]):
+    if link["from"] in set__bus and link["to"] in set__bus and link["from"] != link["to"]:
+      for ch in LIST__CHANNEL:
+        plan.link.add((f"{node__bus(link['from'])}:monitor_{ch}" ,f"{node__bus(link['to'])}:input_{ch}"))
+  # each device on a bus end: a sink hears the bus's monitor, a source
+  # feeds the bus's input; the router links those on this system
+  for device in route["list__device"]:
+    if device["bus__number"] not in set__bus: continue
+    kind = "sink" if device["end"] == "broadcast" else "source"
+    plan.device.append((device["device"] ,kind ,node__bus(device["bus__number"])))
+  # each producer's volume, where it is set
+  set__fifo_gather = {f["account"] for f in route["list__fifo"] if f["end"] == "gather"}
+  for v in route.get("list__volume" ,[]):
+    value = (min(v["volume__percent"] ,v["limit__percent"]) ,v["is__mute"])
+    if v["kind"] == "bus":
+      if int(v["name"]) in set__bus:
+        plan.volume[("node" ,node__bus(int(v["name"])))] = value
+    elif v["kind"] == "device":
+      plan.volume[("device" ,v["name"])] = value
+    elif v["name"] == name:
+      plan.volume[("node" ,GASKET__GATHER)] = value
+    elif v["name"] in set__fifo_gather:
+      plan.volume[("node" ,node__tunnel(v["name"] ,"gather"))] = value
   return plan
 
 
@@ -308,34 +340,21 @@ class Graph:
         result.add((out ,in_))
     return result
 
-  def binary__of(self ,props):
-    "the program a node's stream is of: its application.process.binary, or its client's"
-    binary = props.get("application.process.binary")
-    if binary: return binary
-    client = self.object.get(props.get("client.id"))
-    return (client or {}).get("props" ,{}).get("application.process.binary")
 
+
+def end__process(p):
+  "end a process the router started, waiting for it a moment"
+  if p.poll() is None:
+    p.terminate()
+    try: p.wait(timeout=5)
+    except subprocess.TimeoutExpired: p.kill()
 
 def is__marked(props):
   return str(props.get(PROP__MARK ,"")).lower() in ("true" ,"1")
 
-def channel__bus(channel ,is__playing):
-  """
-  The bus channels a stream's port of the channel is linked with: a playing
-  stream's FL to the bus's FL, MONO to both, a rear or side left to FL; a
-  capturing stream's FL from the bus's FL, MONO from FL alone, so a mono
-  recording is not the sum of both at twice the level.
-  """
-  channel = (channel or "").upper()
-  if channel in LIST__CHANNEL:
-    return [channel]
-  if not is__playing:
-    return ["FR"] if channel.endswith("R") and channel != "MONO" else ["FL"]
-  if channel.endswith("L") and channel != "MONO":
-    return ["FL"]
-  if channel.endswith("R"):
-    return ["FR"]
-  return list(LIST__CHANNEL)
+def is__device(props):
+  "whether a node is a device: a sink or a source not Account-Tree's own"
+  return props.get("media.class") in LIST__CLASS__DEVICE and not is__marked(props)
 
 
 # --------------------------------------------------------------------------------
@@ -354,17 +373,118 @@ class Router:
     self.plan = Plan()
     self.graph = Graph()
     self.event = queue_.Queue()
-    self.process = {}        # key -> (Popen ,conf text)
-    self.node_holder = None  # (Popen ,list of node properties)
-    self.set__routed = set()
-    self.map__stream = {}      # a stream's node id -> (the node names it is linked to ,is__playing)
+    self.process = {}        # a tunnel's key -> (Popen ,conf text ,node name ,time started)
+    self.node_holder = {}    # a node's name -> (Popen ,its properties ,time started)
+    self.time__gasket = {}   # a gasket node's name -> when it was last asked for
+    self.set__gone = set()   # ids of objects taken away that pw-dump has not reported gone yet
+    self.time__gone = 0.0    # when the router stops waiting for them
+    self.count__held_restart = {}  # a tunnel's key or a node's name -> times started again since the reload
+    self.is__reachable = True      # whether pw-dump last showed the account's PipeWire, said once when it changes
+    self.map__default_person = {}  # "sink" or "source" -> the device the person last chose as the default
+    self.count__default = {}       # "sink" or "source" -> times the gasket was put back as the default since the reload
+    self.time__default = {}        # "sink" or "source" -> when the gasket was last set as the default
+    self.set__default_seen = set() # "sink" and "source" once pw-dump has shown the gasket as the default
+    self.count__move = {}          # in the hub, a stream's node id -> times it was moved to the gasket
+    self.time__move = {}           # in the hub, a stream's node id -> when it was last moved
     self.device__reported = None   # in the hub, the devices last reported
-    self.volume__applied = {}      # in the hub, a node's id -> the (percent ,is__mute) it was given
+    self.volume__applied = {}      # a node's id -> the (percent ,is__mute) it was given
     self.count__link_fail = {}     # a pair of port ids -> how many times linking them failed
     self.count__unlink = {}
     self.monitor = None
     runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
     self.dirpa__conf = Path(runtime) / "Account-Tree-router"
+
+  # ---- the gasket
+
+  def gasket__ensure(self):
+    """
+    Make each gasket node not in the graph: a lingering node, made by a
+    pw-cli that ends at once, and kept by PipeWire until PipeWire ends. Not
+    asked for again until it has had time to appear, so one is not made
+    twice. The router never takes one away.
+    """
+    if not self.is__graph(): return
+    set__name = {o["props"].get("node.name") for _ ,o in self.graph.of_type(":Node")}
+    now = time.monotonic()
+    for name ,props in self.plan.gasket.items():
+      if name in set__name or now - self.time__gasket.get(name ,-SECOND__GASKET_WAIT) < SECOND__GASKET_WAIT: continue
+      self.time__gasket[name] = now
+      done = subprocess.run(["pw-cli" ,"create-node" ,"adapter" ,props] ,stdin=subprocess.DEVNULL ,capture_output=True ,text=True)
+      if done.returncode == 0:
+        self.log(f"made the gasket node {name}")
+      else:
+        self.log(f"could not make the gasket node {name}: {(done.stderr or done.stdout).strip()}")
+
+  def default__assert(self):
+    """
+    Keep the gasket as the account's default output and input, as the
+    desktop records a person's choice: default.configured.audio.sink and
+    .source. Another choice would take the account's programs past the patch
+    panel; the device the person chose is remembered, for the first report
+    of the hub's devices. Put back a few times at most until the next
+    reload, saying so each time.
+    """
+    if not self.plan.gasket or not self.is__graph(): return
+    set__name = {o["props"].get("node.name") for _ ,o in self.graph.of_type(":Node")}
+    now = time.monotonic()
+    for kind ,gasket in (("sink" ,GASKET__GATHER) ,("source" ,GASKET__BROADCAST)):
+      if gasket not in set__name: continue
+      chosen = self.default__name(KEY__DEFAULT[kind])
+      if chosen == gasket:
+        self.set__default_seen.add(kind); continue
+      # set a moment ago, and pw-dump has not shown it yet
+      if now - self.time__default.get(kind ,-SECOND__GASKET_WAIT) < SECOND__GASKET_WAIT: continue
+      if chosen: self.map__default_person[kind] = chosen
+      # put back after something chose another; the first setting is not counted
+      count = self.count__default.get(kind ,0) + (1 if kind in self.set__default_seen else 0)
+      if count >= UNLINK__MAX:
+        if count == UNLINK__MAX:
+          self.log(f"left the default {kind} {chosen}: something chooses it again each time the gasket is put back")
+          self.count__default[kind] = count + 1
+        continue
+      done = subprocess.run(["pw-metadata" ,"-n" ,"default" ,"0" ,KEY__DEFAULT[kind] ,json.dumps({"name": gasket})
+                             ,"Spa:String:JSON"] ,stdin=subprocess.DEVNULL ,capture_output=True)
+      if done.returncode == 0:
+        self.count__default[kind] = count
+        self.time__default[kind] = now
+        self.set__default_seen.discard(kind)
+        self.log(f"the default {kind} is the gasket, {gasket}" + (f", in place of {chosen}" if chosen else ""))
+
+  def stream__guard(self):
+    """
+    In the hub, move a program's stream that WirePlumber linked to a device
+    to the gasket: a program WirePlumber remembers being moved to a device
+    goes there again when it starts, past the patch panel. The stream is
+    given the gasket as its target, the way a mixer moves a stream, so
+    WirePlumber moves it, and remembers the gasket for that program from
+    then on. A few times at most for each stream.
+    """
+    map__node = {i: o["props"] for i ,o in self.graph.of_type(":Node")}
+    set__present = set(map__node)
+    self.count__move = {i: n for i ,n in self.count__move.items() if i in set__present}
+    self.time__move = {i: t for i ,t in self.time__move.items() if i in set__present}
+    now = time.monotonic()
+    for _ ,o in self.graph.of_type(":Link"):
+      info = o["info"]
+      for stream ,other in ((info.get("output-node-id") ,info.get("input-node-id"))
+                            ,(info.get("input-node-id") ,info.get("output-node-id"))):
+        props ,props__other = map__node.get(stream) or {} ,map__node.get(other) or {}
+        media_class = props.get("media.class")
+        if media_class not in (CLASS__PLAYING ,CLASS__CAPTURING) or is__marked(props) or not is__device(props__other):
+          continue
+        # moved a moment ago, and pw-dump has not shown the move yet
+        if now - self.time__move.get(stream ,-SECOND__GASKET_WAIT) < SECOND__GASKET_WAIT: continue
+        count = self.count__move.get(stream ,0)
+        if count >= MOVE__MAX: continue
+        self.count__move[stream] = count + 1
+        self.time__move[stream] = now
+        gasket = GASKET__GATHER if media_class == CLASS__PLAYING else GASKET__BROADCAST
+        program = props.get("application.process.binary") or props.get("application.name") or stream
+        done = subprocess.run(["pw-metadata" ,"-n" ,"default" ,str(stream) ,"target.object" ,gasket ,"Spa:String"]
+                              ,stdin=subprocess.DEVNULL ,capture_output=True)
+        if done.returncode == 0:
+          self.log(f"moved {program} from the device {props__other.get('node.name')} to the gasket, {gasket}"
+                   + ("" if count + 1 < MOVE__MAX else "; it is left where it is if it goes back"))
 
   # ---- processes
 
@@ -376,48 +496,136 @@ class Router:
       running = self.process.get(key)
       if running and running[1] == text and running[0].poll() is None: continue
       if running: self.process__stop(key)
-      fpa = self.dirpa__conf / f"{key}.conf"
-      fpa.write_text(text ,encoding="utf-8")
-      self.process[key] = (subprocess.Popen(["pipewire" ,"-c" ,str(fpa)] ,stdin=subprocess.DEVNULL
-                                            ,stdout=subprocess.DEVNULL ,stderr=subprocess.DEVNULL) ,text)
-      self.log(f"started {key}")
+      self.tunnel__start(key)
+
+  def tunnel__start(self ,key):
+    text = self.plan.tunnel[key]
+    fpa = self.dirpa__conf / f"{key}.conf"
+    fpa.write_text(text ,encoding="utf-8")
+    self.process[key] = (subprocess.Popen(["pipewire" ,"-c" ,str(fpa)] ,stdin=subprocess.DEVNULL
+                                          ,stdout=subprocess.DEVNULL ,stderr=subprocess.DEVNULL)
+                         ,text ,self.plan.tunnel_node.get(key) ,time.monotonic())
+    self.log(f"started {key}")
 
   def process__stop(self ,key):
-    p ,_ = self.process.pop(key)
-    if p.poll() is None:
-      p.terminate()
-      try: p.wait(timeout=5)
-      except subprocess.TimeoutExpired: p.kill()
+    p ,_ ,node_name ,_ = self.process.pop(key)
+    self.gone__note(node_name)
+    end__process(p)
     try: (self.dirpa__conf / f"{key}.conf").unlink()
     except OSError: pass
     self.log(f"stopped {key}")
 
   def node__apply(self):
-    if self.node_holder and self.node_holder[1] == self.plan.node and self.node_holder[0].poll() is None:
-      return
-    self.node__stop()
-    if not self.plan.node: return
-    p = subprocess.Popen(["pw-cli"] ,stdin=subprocess.PIPE ,stdout=subprocess.DEVNULL ,stderr=subprocess.DEVNULL ,text=True)
-    for props in self.plan.node:
-      p.stdin.write(f"create-node adapter {props}\n")
-    p.stdin.flush()
-    self.node_holder = (p ,list(self.plan.node))
-    self.log(f"made {len(self.plan.node)} nodes")
+    """
+    Make each node of the plan not made yet, or whose description changed,
+    and take away each node the plan no longer holds; a node whose
+    description is the same is left alone.
+    """
+    for name in [n for n ,(p ,props ,_) in self.node_holder.items()
+                 if self.plan.node.get(n) != props or p.poll() is not None]:
+      self.node__stop(name)
+    for name ,props in self.plan.node.items():
+      if name not in self.node_holder:
+        self.node__start(name)
 
-  def node__stop(self):
-    if self.node_holder:
-      p ,_ = self.node_holder
-      self.node_holder = None
-      try: p.stdin.close()
-      except OSError: pass
-      if p.poll() is None:
-        p.terminate()
-        try: p.wait(timeout=5)
-        except subprocess.TimeoutExpired: p.kill()
+  def node__start(self ,name):
+    p = subprocess.Popen(["pw-cli"] ,stdin=subprocess.PIPE ,stdout=subprocess.DEVNULL ,stderr=subprocess.DEVNULL ,text=True)
+    self.node_holder[name] = (p ,self.plan.node[name] ,time.monotonic())
+    try:
+      p.stdin.write(f"create-node adapter {self.plan.node[name]}\n")
+      p.stdin.flush()
+    except OSError as error:
+      # pw-cli ended at once, as it does when PipeWire is not reached; the
+      # holder is seen to have ended, and started again once PipeWire is back
+      self.log(f"could not make the node {name}: {error}")
+      return
+    self.log(f"made the node {name}")
+
+  def node__stop(self ,name):
+    p ,_ ,_ = self.node_holder.pop(name)
+    self.gone__note(name)
+    try: p.stdin.close()
+    except OSError: pass
+    end__process(p)
+    self.log(f"took away the node {name}")
+
+  def gone__note(self ,node_name):
+    """
+    Note the ids of the node named node_name, one the router made, and of
+    its ports, as objects being taken away: until pw-dump reports them gone,
+    their ids name what is no longer there, and soon something else.
+    """
+    if not node_name: return
+    set__node = {i for i ,o in self.graph.of_type(":Node") if o["props"].get("node.name") == node_name and is__marked(o["props"])}
+    set__port = {i for i ,o in self.graph.of_type(":Port") if o["props"].get("node.id" ,o["info"].get("node-id")) in set__node}
+    if set__node:
+      self.set__gone |= set__node | set__port
+      self.time__gone = time.monotonic() + SECOND__GONE_WAIT
+
+  def is__settled(self):
+    """
+    Whether the graph is fit to link by: no object the router took away is
+    still in it, or the router has waited long enough for pw-dump to say so.
+    """
+    self.set__gone &= set(self.graph.object)
+    if self.set__gone and time.monotonic() < self.time__gone:
+      return False
+    if self.set__gone:
+      self.log(f"waited {SECOND__GONE_WAIT:g} s for {len(self.set__gone)} objects taken away to go; going on")
+      self.set__gone = set()
+    return True
+
+  def is__graph(self):
+    "whether pw-dump has shown the account's PipeWire: it always has a node, its driver's"
+    return bool(self.graph.of_type(":Node"))
+
+  def reachable__check(self):
+    """
+    Whether the account's PipeWire is reached, saying so when that changes.
+    While it is not, the router does not start its tunnels and nodes again
+    each time they end, which they do at once, and waits for pw-dump to
+    reach PipeWire again.
+    """
+    is__reachable = self.is__graph()
+    if is__reachable != self.is__reachable:
+      self.is__reachable = is__reachable
+      self.log("PipeWire is reached again" if is__reachable
+               else "PipeWire is not reached: waiting for it, its tunnels and nodes left until it is back")
+    return is__reachable
+
+  def held__check(self):
+    """
+    Start again a tunnel or a node holder whose process runs while its node
+    is not in the graph, past the moment it has to make it: something took
+    the node away, as WirePlumber can a stream whose target went, and the
+    process alone does not make it again. A few times at most until the
+    next reload, saying so.
+    """
+    if not self.monitor or self.monitor.poll() is not None: return
+    set__name = {o["props"].get("node.name") for _ ,o in self.graph.of_type(":Node")}
+    if not set__name: return
+    now = time.monotonic()
+    list__missed = [("tunnel" ,key ,node_name) for key ,(p ,_ ,node_name ,started) in self.process.items()
+                    if node_name and p.poll() is None and now - started > SECOND__HELD_GRACE and node_name not in set__name]
+    list__missed += [("node" ,name ,name) for name ,(p ,_ ,started) in self.node_holder.items()
+                     if p.poll() is None and now - started > SECOND__HELD_GRACE and name not in set__name]
+    for what ,key ,node_name in list__missed:
+      count = self.count__held_restart.get(key ,0)
+      if count >= HELD_RESTART__MAX:
+        if count == HELD_RESTART__MAX:
+          self.log(f"left the {what} {key}: its node {node_name} went each time it was started again")
+          self.count__held_restart[key] = count + 1
+        continue
+      self.count__held_restart[key] = count + 1
+      self.log(f"the node {node_name} went while its {what} ran; starting it again")
+      if what == "tunnel":
+        self.process__stop(key); self.tunnel__start(key)
+      else:
+        self.node__stop(key); self.node__start(key)
 
   def stop(self):
     for key in list(self.process): self.process__stop(key)
-    self.node__stop()
+    for name in list(self.node_holder): self.node__stop(name)
     if self.monitor and self.monitor.poll() is None:
       self.monitor.terminate()
 
@@ -425,7 +633,6 @@ class Router:
 
   def monitor__start(self):
     self.graph = Graph()
-    self.set__routed = set()
     try:
       self.monitor = subprocess.Popen(["pw-dump" ,"--monitor" ,"--no-colors"] ,stdin=subprocess.DEVNULL
                                       ,stdout=subprocess.PIPE ,stderr=subprocess.DEVNULL ,text=True)
@@ -460,14 +667,17 @@ class Router:
   # ---- acting on the graph
 
   def reconcile(self):
+    if not self.is__settled(): return
+    self.gasket__ensure()
+    self.link__reconcile()
     if self.plan.is__hub:
-      self.link__reconcile()
       self.device_link__reconcile()
       self.device__report()
-    self.stream__route()
-    self.stream_link__reconcile()
+    # after the report, which reads the person's chosen devices
+    self.default__assert()
     if self.plan.is__hub:
-      self.volume__apply()
+      self.stream__guard()
+    self.volume__apply()
 
   # ---- the hub's devices
 
@@ -477,7 +687,11 @@ class Router:
     Account-Tree's own, as dictionaries of node_name, kind, description and
     is__default, by node name.
     """
-    default = {"sink": self.default__name("default.audio.sink") ,"source": self.default__name("default.audio.source")}
+    # the person's chosen devices: the desktop's record of the choice, or
+    # the one remembered when the gasket was put in its place
+    default = {kind: self.default__name(KEY__DEFAULT[kind]) or self.default__name(f"default.audio.{kind}") for kind in KEY__DEFAULT}
+    default = {kind: name if name not in (None ,GASKET__GATHER ,GASKET__BROADCAST) else self.map__default_person.get(kind)
+               for kind ,name in default.items()}
     result = []
     for i ,o in self.graph.of_type(":Node"):
       props = o["props"]
@@ -508,6 +722,9 @@ class Router:
     report: a device plugged in or out, or the default changed. The records
     keep a row for each device the storage has seen, on any system.
     """
+    # a graph with no node at all is PipeWire not reached, not a system
+    # with no device: nothing is reported, so the rows are not shown absent
+    if not self.is__graph(): return
     list__device = self.list__device_now()
     if list__device == self.device__reported: return
     self.device__reported = list__device
@@ -572,14 +789,18 @@ class Router:
   def volume__apply(self):
     """
     Give each producer its volume, when its node is new or its volume
-    changed: a bus's or a tunnel's channel volumes and mute, set on the node;
-    a source device's through WirePlumber, wpctl, whose percent is the
-    desktop's own; each of the hub's own streams' channel volumes.
+    changed: a bus's, an account's gather stream's, or the login account's
+    gather node's channel volumes and mute, set on the node; a source
+    device's through WirePlumber, wpctl, whose percent is the desktop's own.
     """
+    # a node's id is given to a new object once it goes
+    self.volume__applied = {i: v for i ,v in self.volume__applied.items() if i in self.graph.object}
     map__node_id = {o["props"].get("node.name"): i for i ,o in self.graph.of_type(":Node")}
     def channel__count(node):
-      n = sum(1 for _ ,o in self.graph.of_type(":Port") if o["props"].get("node.id" ,o["info"].get("node-id")) == node)
-      return max(n ,1)
+      "how many channels the node has: its ports' channels, a monitor's counted once with its input's"
+      set__channel = {(o["props"].get("audio.channel") or (o["props"].get("port.name") or "").rpartition("_")[2]).upper()
+                      for _ ,o in self.graph.of_type(":Port") if o["props"].get("node.id" ,o["info"].get("node-id")) == node}
+      return max(len(set__channel) ,1)
     def props(node ,percent ,is__mute):
       gain = gain__of(percent)
       volume = ", ".join([f"{gain:.6f}"] * channel__count(node))
@@ -590,39 +811,31 @@ class Router:
       a = subprocess.run(["wpctl" ,"set-volume" ,str(node) ,f"{percent / 100:.2f}"] ,stdin=subprocess.DEVNULL ,capture_output=True)
       b = subprocess.run(["wpctl" ,"set-mute" ,str(node) ,"1" if is__mute else "0"] ,stdin=subprocess.DEVNULL ,capture_output=True)
       return a.returncode == 0 and b.returncode == 0
-    list__target = []
-    for key ,value in self.plan.volume.items():
-      if key[0] == "own":
-        list__target += [(i ,value ,props ,"its own program") for i in self.map__stream]
-      else:
-        node = map__node_id.get(key[1])
-        if node is not None:
-          list__target.append((node ,value ,wpctl if key[0] == "device" else props ,key[1]))
-    for node ,(percent ,is__mute) ,setter ,what in list__target:
-      if self.volume__applied.get(node) == (percent ,is__mute): continue
-      if setter(node ,percent ,is__mute):
+    for (kind ,name) ,(percent ,is__mute) in self.plan.volume.items():
+      node = map__node_id.get(name)
+      if node is None or self.volume__applied.get(node) == (percent ,is__mute): continue
+      if (wpctl if kind == "device" else props)(node ,percent ,is__mute):
         self.volume__applied[node] = (percent ,is__mute)
-        self.log(f"set the volume of {what}: {percent}%{' muted' if is__mute else ''}")
+        self.log(f"set the volume of {name}: {percent}%{' muted' if is__mute else ''}")
 
   def link__reconcile(self):
     """
     Make the planned links that are missing, and remove a link between two of
-    the nodes the plan links, the buses and the sides of the tunnels and
-    loopbacks it joins to them, that the plan does not hold. A link to any
-    other node is left alone: the device side of a loopback, and the bit
-    bucket, are WirePlumber's to link, and the hub's chosen output can be
-    the bit bucket. Should something keep making a link the router removes,
-    the router stops removing it after a few times, and says so, rather than
-    the two working against each other without end.
+    the router's own nodes, the gasket, the buses, the drain and the tunnels'
+    streams, that the plan does not hold. A link to any other node is left
+    alone: WirePlumber links each program's stream to the gasket. Should
+    something keep making a link the router removes, the router stops
+    removing it after a few times, and says so, rather than the two working
+    against each other without end.
     """
     name = set(self.graph.port__name().values())
     now = self.graph.link()
     for out ,in_ in sorted(self.plan.link - now):
       if out in name and in_ in name:
         self.port__link(out ,in_ ,"planned")
-    set__managed = {port.rpartition(":")[0] for pair in self.plan.link for port in pair}
+    set__own = self.plan.set__node_name()
     for out ,in_ in sorted(now - self.plan.link):
-      if out.rpartition(":")[0] not in set__managed or in_.rpartition(":")[0] not in set__managed: continue
+      if out.rpartition(":")[0] not in set__own or in_.rpartition(":")[0] not in set__own: continue
       count = self.count__unlink.get((out ,in_) ,0)
       if count >= UNLINK__MAX:
         if count == UNLINK__MAX:
@@ -632,105 +845,6 @@ class Router:
       if subprocess.run(["pw-link" ,"-d" ,out ,in_] ,stdin=subprocess.DEVNULL ,capture_output=True).returncode == 0:
         self.count__unlink[(out ,in_)] = count + 1
         self.log(f"unlinked {out} -> {in_}")
-
-  def target__of(self ,media_class ,binary):
-    """
-    The nodes a new stream is to reach: those of the lines that match it,
-    each line with is__every adding its target, the first line without it
-    ending the search; the bit bucket when none matches.
-    """
-    end = "gather" if media_class == CLASS__PLAYING else "broadcast"
-    list__target = []
-    for rule_end ,target ,pattern ,is__every in self.plan.rule:
-      if rule_end == end and pattern.fullmatch(binary or ""):
-        if target not in list__target: list__target.append(target)
-        if not is__every: break
-    return list__target or [NODE__BIT_BUCKET_SINK if end == "gather" else NODE__BIT_BUCKET_SOURCE]
-
-  def stream__route(self):
-    if not self.plan.node: return
-    present = set()
-    for i ,o in self.graph.of_type(":Node"):
-      props = o["props"]
-      media_class = props.get("media.class")
-      if media_class not in (CLASS__PLAYING ,CLASS__CAPTURING) or is__marked(props): continue
-      present.add(i)
-      if i in self.set__routed: continue
-      binary = self.graph.binary__of(props)
-      list__target = self.target__of(media_class ,binary)
-      target = ", ".join(list__target)
-      is__playing = media_class == CLASS__PLAYING
-      bucket = NODE__BIT_BUCKET_SINK if is__playing else NODE__BIT_BUCKET_SOURCE
-      if self.plan.is__hub:
-        # in the hub the stream's target is the bit bucket, so WirePlumber
-        # does not take it to a device, and the router links it to the
-        # buses as well; a bus is not a node WirePlumber links
-        metadata = bucket
-        self.map__stream[i] = ([bucket] + [t for t in list__target if t != bucket] ,is__playing)
-      else:
-        metadata = list__target[0]
-        self.map__stream[i] = (list__target ,is__playing)
-      # the form WirePlumber's own documents give: the default metadata, and
-      # the target's node name typed Spa:String
-      done = subprocess.run(["pw-metadata" ,"-n" ,"default" ,str(i) ,"target.object" ,metadata ,"Spa:String"]
-                            ,stdin=subprocess.DEVNULL ,capture_output=True)
-      if done.returncode != 0:
-        self.log(f"pw-metadata gave {binary or i} no target: {(done.stderr or b'').decode(errors='replace').strip()}")
-      self.set__routed.add(i)
-      self.log(f"routed {binary or props.get('application.name') or i} to {target}")
-    self.set__routed &= present
-    self.map__stream = {i: v for i ,v in self.map__stream.items() if i in present}
-
-  def stream_link__reconcile(self):
-    """
-    Link each routed stream to the nodes it is to reach, port to port by id,
-    as node names of streams need not be unique: a playing stream's output
-    ports to the node's inputs, a recording stream's input ports from the
-    node's outputs, a sink's monitor or a source's capture, channel by
-    channel. Remove a link between a routed stream and any other node.
-    """
-    map__node_name = {i: o["props"].get("node.name") for i ,o in self.graph.of_type(":Node")}
-    list__port = []
-    for i ,o in self.graph.of_type(":Port"):
-      node = o["props"].get("node.id" ,o["info"].get("node-id"))
-      name = o["props"].get("port.name") or ""
-      channel = (o["props"].get("audio.channel") or name.rpartition("_")[2]).upper()
-      list__port.append((i ,node ,o["info"].get("direction") ,channel))
-    def port__of(node ,direction ,channel):
-      for i ,n ,d ,c in list__port:
-        if n == node and d == direction and c == channel:
-          return i
-      return None
-    map__node_id = {n: i for i ,n in map__node_name.items() if n}
-    desired = set()
-    map__allowed = {}
-    for stream ,(list__target ,is__playing) in self.map__stream.items():
-      map__allowed[stream] = {map__node_id.get(t) for t in list__target} - {None}
-      for target in list__target:
-        node = map__node_id.get(target)
-        if node is None: continue
-        for i ,n ,direction ,channel in list__port:
-          if n != stream: continue
-          if is__playing and direction == "output":
-            for c in channel__bus(channel ,True):
-              other = port__of(node ,"input" ,c)
-              if other is not None: desired.add((i ,other))
-          elif not is__playing and direction == "input":
-            for c in channel__bus(channel ,False):
-              other = port__of(node ,"output" ,c)
-              if other is not None: desired.add((other ,i))
-    now = set()
-    for _ ,o in self.graph.of_type(":Link"):
-      info = o["info"]
-      pair = (info.get("output-port-id") ,info.get("input-port-id"))
-      for stream ,other in ((info.get("output-node-id") ,info.get("input-node-id"))
-                            ,(info.get("input-node-id") ,info.get("output-node-id"))):
-        if stream in map__allowed:
-          now.add(pair)
-          if other not in map__allowed[stream] and pair not in desired:
-            self.stream_link__remove(pair ,map__node_name.get(stream) ,map__node_name.get(other))
-    for out ,in_ in sorted(desired - now):
-      self.port__link(out ,in_ ,"stream")
 
   def port__link(self ,out ,in_ ,what):
     """
@@ -754,19 +868,6 @@ class Router:
     self.count__link_fail[pair] = count + 1
     if count + 1 == LINK_FAIL__MAX:
       self.log(f"left the {what} link {out} -> {in_}, which failed {LINK_FAIL__MAX} times: {done.stderr.strip()}")
-
-  def stream_link__remove(self ,pair ,stream ,other):
-    "remove a link of a routed stream to a node it is not to reach, a few times at most"
-    count = self.count__unlink.get(pair ,0)
-    if count >= UNLINK__MAX:
-      if count == UNLINK__MAX:
-        self.log(f"left the link of {stream} to {other}: something links it again each time it is removed")
-        self.count__unlink[pair] = count + 1
-      return
-    if subprocess.run(["pw-link" ,"-d" ,str(pair[0]) ,str(pair[1])] ,stdin=subprocess.DEVNULL
-                      ,capture_output=True).returncode == 0:
-      self.count__unlink[pair] = count + 1
-      self.log(f"unlinked {stream} from {other}")
 
   # ---- running
 
@@ -821,16 +922,38 @@ class Router:
     self.plan = plan__of(route ,self.name)
     self.count__unlink = {}
     self.count__link_fail = {}
+    self.count__held_restart = {}
+    self.count__default = {}
+    self.time__default = {}
+    self.count__move = {}
+    self.time__move = {}
+    self.time__gasket = {}
     self.node__apply()
     self.tunnel__apply()
-    self.set__routed = set()
-    self.map__stream = {}
     self.volume__applied = {}
     # a reload follows a change to the records, as the tree first being
     # configured: the devices are reported again
     self.device__reported = None
     self.reconcile()
-    self.log(f"reloaded: {len(self.plan.tunnel)} processes, {len(self.plan.link)} links, {len(self.plan.rule)} rules")
+    self.log(f"reloaded: {len(self.plan.gasket)} gasket nodes, {len(self.plan.node)} nodes, {len(self.plan.tunnel)} tunnels"
+             f", {len(self.plan.link)} links")
+
+  def tend(self):
+    """
+    What the router does every few seconds, whatever else comes: start again
+    with new code once Account-Tree is installed again; once PipeWire is
+    reached, start again a tunnel or node holder that ended, and one whose
+    node went.
+    """
+    self.time__tend = time.monotonic()
+    self.restart__if_updated()
+    if not self.reachable__check(): return
+    dead = [k for k ,(p ,*_) in self.process.items() if p.poll() is not None]
+    dead__node = [n for n ,(p ,*_) in self.node_holder.items() if p.poll() is not None]
+    for k in dead + dead__node: self.log(f"{k} ended; starting it again")
+    if dead or dead__node:
+      self.node__apply(); self.tunnel__apply()
+    self.held__check()
 
   def run(self):
     signal.signal(signal.SIGHUP ,lambda *_: self.event.put(("reload" ,None)))
@@ -839,29 +962,29 @@ class Router:
     self.monitor__start()
     self.notice__start()
     self.reload()
+    self.time__tend = time.monotonic()
     try:
       while True:
         try:
-          kind ,value = self.event.get(timeout=SECOND__POLL)
+          kind ,value = self.event.get(timeout=max(0.1 ,self.time__tend + SECOND__POLL - time.monotonic()))
         except queue_.Empty:
           kind ,value = "poll" ,None
         if kind == "stop":
           break
         if kind == "reload":
-          self.reload(); continue
-        if kind == "graph":
+          self.reload()
+        elif kind == "graph":
           self.graph.update(value)
+          self.reconcile()
         elif kind == "monitor ended":
           if value is self.monitor:
             time.sleep(SECOND__RETRY)
             self.monitor__start()
-          continue
-        elif kind == "poll":
-          self.restart__if_updated()
-          dead = [k for k ,(p ,_) in self.process.items() if p.poll() is not None]
-          if dead or (self.node_holder and self.node_holder[0].poll() is not None):
-            for k in dead: self.log(f"{k} ended; starting it again")
-            self.node__apply(); self.tunnel__apply()
-        self.reconcile()
+        # tended on time, however many events come: a busy graph, or pw-dump
+        # ending again and again while PipeWire is not reached, does not put
+        # it off
+        if time.monotonic() - self.time__tend >= SECOND__POLL:
+          self.tend()
+          self.reconcile()
     finally:
       self.stop()

@@ -20,10 +20,8 @@ person's account, which the gate learns from the kernel as its real uid.
   sound_show          ask what the window shows of an account's sound
   sound_permit_issue  ask to issue a permit, or to revoke it
   sound_own_set       ask to turn an account's master or self switch on or off
-  sound_connection_set   ask to replace a connection table; with text None,
-                      to put the default one back
   sound_bus_add       ask to add a bus, and the other bus requests
-  sound_bus_remove    ask to remove a bus
+  sound_bus_remove    ask to delete a bus
   sound_route_show    ask what this account's router is to do
   list__done          what the interpreter reported doing, from a request's output
 
@@ -244,15 +242,6 @@ def sound_own_set(account_name ,switch ,is__on):
   return request(f"the request to turn the {switch} switch of {account_name} {'on' if is__on else 'off'}" ,operation
                  ,[account_name ,switch])[1]
 
-def sound_connection_set(account_name ,text):
-  """
-  Ask to replace account_name's connection table with text, or, with text
-  None, to put its default table back. Returns output. Raises RequestError.
-  """
-  if text is None:
-    return request(f"the request to reset the connection table of {account_name}" ,"sound_connection_reset" ,[account_name])[1]
-  return request(f"the request to set the connection table of {account_name}" ,"sound_connection_set" ,[account_name ,text])[1]
-
 def sound_bus_add(after):
   "Ask to add a bus right of bus after, or at the right end for 0. Returns output. Raises RequestError."
   return request("the request to add a bus" ,"sound_bus_add" ,[after])[1]
@@ -284,6 +273,10 @@ def sound_device_volume_set(device ,volume__percent ,limit__percent ,is__mute):
 def sound_device_delete(device):
   "Ask to delete the device row device, its device not on this system. Returns output. Raises RequestError."
   return request(f"the request to delete the device row {device}" ,"sound_device_delete" ,[device])[1]
+
+def sound_device_label_set(device ,label):
+  "Ask to give the device row device the name label, or with an empty label, its device's description. Returns output. Raises RequestError."
+  return request(f"the request to name the device row {device}" ,"sound_device_label_set" ,[device ,label])[1]
 
 def sound_device_report(list__device_report):
   "Report the devices of this hub's PipeWire. Returns output. Raises RequestError."

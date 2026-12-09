@@ -51,16 +51,12 @@ the definition in Request·Language.py. They are LIST__CHECK:
                                       on this system
                  sound_device_delete  the login account deletes a device row
                                       of a device not on this system
+                 sound_device_label_set  the login account names a device row
                  sound_device_report  the asking account is a login account
                  sound_account_volume_set  the account is the asking account
                                       or below it
                  sound_device_volume_set   the login account sets a source
                                       device's volume
-                 sound_connection_set the account is the asking account or
-                 sound_connection_reset below it and has a table; a new
-                                      table's lines are well formed, name
-                                      the tree's buses, and in the login
-                                      account's table are device lines only
                  sound_bus_add        the asking account is the tree's login
                  sound_bus_remove     account, and a bus named is the tree's;
                  sound_bus_enable     a volume and its limit are from 0 to
@@ -96,7 +92,6 @@ import Sound
 import SystemAccount as sa
 import Transfer
 
-TEXT__CONNECTION__LENGTH_MAX = 65536
 FILE_PATH__LENGTH_MAX = 4096
 FILE_PATH__COUNT_MAX = 1000
 
@@ -198,7 +193,7 @@ def check_language(list__instruction_view ,data ,constraint ,gate_invoking_accou
       list__problem.append(at + "an account is given twice")
     if account_name in list__member:
       list__problem.append(at + f"{account_name} is given as sharing with itself")
-  elif view.operation in ("sound_show" ,"sound_permit_issue" ,"sound_permit_revoke" ,"sound_connection_set" ,"sound_connection_reset"
+  elif view.operation in ("sound_show" ,"sound_permit_issue" ,"sound_permit_revoke"
                           ,"sound_own_on" ,"sound_own_off" ,"sound_account_volume_set"):
     at = f"@{view.index} {view.operation}: "
     value = literal(view)
@@ -215,12 +210,6 @@ def check_language(list__instruction_view ,data ,constraint ,gate_invoking_accou
         Sound.own__parse(value[1])
       except ValueError as error:
         list__problem.append(at + clean(str(error)))
-    if view.operation == "sound_connection_set":
-      text = value[1]
-      if len(text) > TEXT__CONNECTION__LENGTH_MAX:
-        list__problem.append(at + f"the connection table is longer than {TEXT__CONNECTION__LENGTH_MAX} characters")
-      if any(ord(c) < 0x20 and c not in "\n\t" for c in text):
-        list__problem.append(at + "the connection table holds a control character")
   elif view.operation in ("file_list" ,"file_copy" ,"file_open"):
     at = f"@{view.index} {view.operation}: "
     value = literal(view)
@@ -272,13 +261,17 @@ def check_language(list__instruction_view ,data ,constraint ,gate_invoking_accou
         list__problem.append(at + "an account is given twice")
       if value[0] in list__member:
         list__problem.append(at + f"{value[0]} is given as sharing with itself")
-  elif view.operation in ("sound_device_issue" ,"sound_device_revoke" ,"sound_device_delete"):
+  elif view.operation in ("sound_device_issue" ,"sound_device_revoke" ,"sound_device_delete" ,"sound_device_label_set"):
     at = f"@{view.index} {view.operation}: "
     value = literal(view)
     problem = Sound.device_text__problem(value[0] ,"node name")
     if problem:
       list__problem.append(at + clean(problem))
-    if view.operation != "sound_device_delete":
+    if view.operation == "sound_device_label_set":
+      problem = value[1] and Sound.device_text__problem(value[1] ,"name")
+      if problem:
+        list__problem.append(at + clean(problem))
+    elif view.operation != "sound_device_delete":
       try:
         Sound.permit__parse(value[1])
       except ValueError as error:
@@ -411,6 +404,8 @@ def sound__problem(system_db ,asking ,operation ,value):
       return Sound.device_volume__problem(storage_db ,account__asking ,value[0] ,value[1] ,value[2])
     if operation == "sound_device_delete":
       return Sound.device_delete__problem(storage_db ,account__asking ,value[0])
+    if operation == "sound_device_label_set":
+      return Sound.device_label__problem(storage_db ,account__asking ,value[0] ,value[1])
     if operation == "sound_device_report":
       return [] if Sound.is__login(account__asking) else [f"{asking} is not a login account, so it has no devices to report"]
     if operation in ("sound_bus_link" ,"sound_bus_unlink"):
@@ -432,10 +427,6 @@ def sound__problem(system_db ,asking ,operation ,value):
       return []
     if operation in ("sound_permit_issue" ,"sound_permit_revoke"):
       return Sound.permit_issue__problem(storage_db ,account__asking ,account ,value[1])
-    if operation == "sound_connection_set":
-      return Sound.connection_set__problem(storage_db ,account__asking ,account ,value[1])
-    if operation == "sound_connection_reset":
-      return Sound.connection_set__problem(storage_db ,account__asking ,account ,None)
     if operation in ("sound_own_on" ,"sound_own_off"):
       return Sound.own_set__problem(storage_db ,account__asking ,account ,value[1])
     if operation == "sound_account_volume_set":

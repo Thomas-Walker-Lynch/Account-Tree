@@ -150,7 +150,8 @@ CREATE TABLE IF NOT EXISTS sound_permit_device (
 );
 
 -- A row for each account that has a connection table, made when its first
--- permit is issued and kept from then on, its lines or none.
+-- permit was issued, before pass 49. Routing is by account now, and no table
+-- is read; a login account's row marks a tree of version 1 as configured.
 CREATE TABLE IF NOT EXISTS sound_connection_table (
   database_uid  INTEGER PRIMARY KEY,
   made          TEXT NOT NULL
@@ -319,6 +320,16 @@ CREATE TABLE IF NOT EXISTS sound_device_row (
   node_name            TEXT NOT NULL,
   kind                 TEXT NOT NULL CHECK (kind IN ('sink' ,'source')),
   description          TEXT NOT NULL,
+  made                 TEXT NOT NULL,
+  PRIMARY KEY (login__database_uid ,node_name)
+);
+
+-- The person's name for a device row, shown in place of its description;
+-- a row with no name here shows the description its device gives.
+CREATE TABLE IF NOT EXISTS sound_device_row_label (
+  login__database_uid  INTEGER NOT NULL,
+  node_name            TEXT NOT NULL,
+  label                TEXT NOT NULL,
   made                 TEXT NOT NULL,
   PRIMARY KEY (login__database_uid ,node_name)
 );

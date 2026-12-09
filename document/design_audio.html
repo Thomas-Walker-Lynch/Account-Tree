@@ -33,11 +33,11 @@
       <h1>Purpose</h1>
 
       <p>
-        This document describes how sound reaches the accounts of an account tree. It is a companion to <RT·code>design_Account-Tree.html</RT·code>, whose terms it uses, and it replaces that document's Lease section. The records, the requests, the commands and the router, which carries out the connection tables, are built; the window's Sound panel is not. The section State of the code says which is which, and To verify lists what is to be tried by hand on IdealX before the code that depends on it.
+        This document describes how sound reaches the accounts of an account tree. It is a companion to <RT·code>design_Account-Tree.html</RT·code>, whose terms it uses, and it replaces that document's Lease section. The records, the requests, the commands, the router, which carries out the switches and permits, and the window's Sound panel are built. The section State of the code says what was tried and where, and To verify lists what is to be tried by hand on IdealX before the code that depends on it.
       </p>
 
       <p>
-        The aim: programs in several accounts play at the same time, and a voice call in one account hears the microphone, while no account can listen to another except where a person chose to let it, reach another through the sound system, or touch the sound device. The person decides, account by account and program by program, what goes where, and those decisions are kept with the storage, so they survive logout and come along when the storage is plugged into another system.
+        The aim: programs in several accounts play at the same time, and a voice call in one account hears the microphone, while no account can listen to another except where a person chose to let it, reach another through the sound system, or touch the sound device. The person decides, account by account, what goes where, and those decisions are kept with the storage, so they survive logout and come along when the storage is plugged into another system.
       </p>
 
       <h1>Term</h1>
@@ -50,7 +50,7 @@
         <li><RT·term>grant</RT·term>: a login account's grant of sound, which the system issues to it and revokes, kept in the system database. One grant covers the whole tree.</li>
         <li><RT·term>grant switch</RT·term>: the left column of each matrix, a switch for each row. A child account's is set by an account above it; the login account's, and each device's, by the login account. It passes the grant on to the row, and, for an account, on to the accounts below it.</li>
         <li><RT·term>permit</RT·term>: an account's permit for one end of one bus, which an account above it issues to it and revokes, kept in the storage database. A permit held is in force, or not.</li>
-        <li><RT·term>connect</RT·term>: to join an endpoint to a bus end. A <RT·term>connection</RT·term> is a line of an account's connection table that does so, and takes effect only while the account holds the permits it needs in force.</li>
+        <li><RT·term>connect</RT·term>: to join a row of the matrices, an account or a device, to a bus end. A <RT·term>connection</RT·term> is a permit in force, or a device on a bus end with its row active: what the hub links.</li>
       </ul>
 
       <p>
@@ -66,29 +66,28 @@
         <li><RT·term>hub</RT·term>: the login account at the top of a tree. Its PipeWire holds the sound devices, which logind gives to its session at the seat, and carries the tree's buses. The login account is for administering its child accounts; it plays and hears nothing by default.</li>
         <li><RT·term>bus</RT·term>: a summing node in the hub, with a gather end and a broadcast end. What is connected to the gather end is added together, and everything connected to the broadcast end receives that sum. A tree has any number of buses, each named by its number, made only by the login account.</li>
         <li><RT·term>device</RT·term>: one of the hub's sound devices, a sink or a source of its PipeWire, named by its PipeWire node name, which names it on any system that has it: the headset's speakers, HDMI, the headset's microphone. Each is a row of its own, as though it were an account: a sink, a signal consumer, in the consumers' matrix, on broadcast ends; a source, a signal producer, in the producers' matrix, on gather ends. The storage collects a row for each device of every system it is plugged into; see Device row. Account-Tree routes to the devices themselves, so the desktop's choice of output and input has no say in what it routes.</li>
-        <li><RT·term>connection table</RT·term>: an account's list of lines, each connecting the streams of a program, named by a pattern, to a bus end.</li>
-        <li><RT·term>router</RT·term>: Account-Tree's program, running under each account that uses sound, which carries out that account's connection table.</li>
-        <li><RT·term>bit bucket</RT·term>: where a stream goes that no line connects: a null sink that discards what it is given, and a null source that gives silence.</li>
+        <li><RT·term>gasket</RT·term>: an account's two nodes that do not change, whatever the matrices say: its gather node, the account's default output, into which every program of it plays, and its broadcast node, its default input, from which every program of it records. Everything the patch panel changes lies behind the gasket; see Gasket.</li>
+        <li><RT·term>router</RT·term>: Account-Tree's program, running under each account that uses sound, which keeps the account's gasket and links it to the buses as the switches and permits say.</li>
       </ul>
 
-      <h1>Two layers</h1>
+      <h1>Account to bus</h1>
 
       <p>
-        <em>Account to bus, enforced.</em> Whether an account reaches an end of a bus is decided by its permits and enforced by the kernel. For each bus end an account holds a permit in force for, there is a FIFO between that account and the hub, which only the two can open. Sound flows through it in one direction, from the account at a gather end and to the account at a broadcast end; the kernel keeps every other account out of the FIFO, and the tunnels at its two ends keep the direction. A child account holds no descriptor to a sound device and is not a client of the hub's PipeWire, so it cannot list, record or reroute anything there.
+        Whether an account reaches an end of a bus is decided by its switches and permits, and enforced by the kernel and the hub. Each account of the tree other than the login account has two FIFOs to the hub, which only it and the login account can open: one carries its programs' sound to the hub, the other the hub's sound to its programs. The kernel keeps every other account out of them. A child account holds no descriptor to a sound device and is not a client of the hub's PipeWire, so it cannot list, record or reroute anything there. What passes between a FIFO and the buses is decided by the hub's router, under the login account, which links only the bus ends the account has in force.
       </p>
 
       <p>
-        <em>Program to bus, convenience.</em> Within an account, which of its own streams go to which of the bus ends it reaches is decided by its connection table, which names programs by pattern. A program chooses its own name, and a person who renames a media player <RT·code>firefox</RT·code> has it treated as Firefox; that is his choice, in his account. Each account's router connects only streams of its own account, and a line naming a bus end the account has no permit in force for has no effect.
+        An account is connected as a whole: every program of it plays into its gasket and hears its gasket, so all of an account's programs reach the same bus ends. To connect one program apart from the others, run it in a child account of its own. Until pass 49 a connection table in each account named programs by pattern and sent each to its own bus ends; that took the router into every program's stream, and was the part of the design that failed most; see Gasket.
       </p>
 
       <p>
-        Two consequences of the first layer guide every permit given. A permit on a broadcast end is permission to hear everything gathered onto that bus, from every branch of the tree. A permit on a gather end is permission to be heard by every account listening to that bus, which on the microphone bus means putting sound into another account's voice call.
+        Two consequences guide every permit given. A permit on a broadcast end is permission to hear everything gathered onto that bus, from every branch of the tree. A permit on a gather end is permission to be heard by every account listening to that bus, which on the microphone bus means putting sound into another account's voice call.
       </p>
 
       <h1>Grant</h1>
 
       <p>
-        The system issues grants to login accounts only, with <RT·code>Account-Tree_admin sound grant issue &lt;login account&gt;</RT·code>, and revokes one with <RT·code>sound grant revoke</RT·code>. A grant is the system's: a storage plugged into another system brings no grant with it. It brings everything else, its buses, its permits and every account's connection table, all kept in its storage database. On a system that has issued no grant to the login account the tree's sound configuration lies dormant; when the administrator issues one, the whole tree comes up for sound as it was configured. <RT·code>Account-Tree sound show</RT·code> and <RT·code>sound bus show</RT·code> print, first, whether the login account holds the grant.
+        The system issues grants to login accounts only, with <RT·code>Account-Tree_admin sound grant issue &lt;login account&gt;</RT·code>, and revokes one with <RT·code>sound grant revoke</RT·code>. A grant is the system's: a storage plugged into another system brings no grant with it. It brings everything else, its buses, its switches, its permits, its device rows and its volumes, all kept in its storage database. On a system that has issued no grant to the login account the tree's sound configuration lies dormant; when the administrator issues one, the whole tree comes up for sound as it was configured. <RT·code>Account-Tree sound show</RT·code> and <RT·code>sound bus show</RT·code> print, first, whether the login account holds the grant.
       </p>
 
       <h1>Grant switch</h1>
@@ -158,12 +157,12 @@
       <h1>Bus</h1>
 
       <p>
-        A bus has a number, a place in the matrices, whether it is enabled, and a volume; what it gathers and where its sum goes are the matrices and the connection tables. Only the login account changes the buses, from the menu above each bus's number or with <RT·code>Account-Tree sound bus</RT·code>:
+        A bus has a number, a place in the matrices, whether it is enabled, and a volume; what it gathers and where its sum goes are the matrices. Only the login account changes the buses, from the menu above each bus's number or with <RT·code>Account-Tree sound bus</RT·code>:
       </p>
 
       <ol>
         <li><em>Add bus to the right</em>: a bus right of this one, numbered one past the highest number in use or retired, wherever it is placed. Columns follow the order the buses were placed in, not their numbers.</li>
-        <li><em>Delete bus</em>: the bus goes, with the permits for its ends, the devices on it, its links, its volume and its place; a connection line naming it becomes a comment saying the bus was deleted. Its number is retired, and not given again.</li>
+        <li><em>Delete bus</em>: the bus goes, with the permits for its ends, the devices on it, its links, its volume and its place. Its number is retired, and not given again.</li>
         <li><em>Disable bus</em>: its connections are kept, its column and row are greyed out, and the hub does not make it, so nothing passes through it. <em>Enable bus</em> brings it back as it was.</li>
         <li><em>Renumber buses</em>, in the sound functions menu: the buses are numbered 1, 2, 3 from left to right, every record that names a bus rewritten to match, in one change, and the retired numbers cleared.</li>
       </ol>
@@ -175,7 +174,7 @@
       <h2>Default</h2>
 
       <p>
-        The first time sound is configured for a tree, which is when the grant is first issued to it, or a switch or a permit in it first set, buses 1 and 2 are made. The login account holds the permits <RT·code>1.gather</RT·code> and <RT·code>2.broadcast</RT·code>, and its table the default lines. The first time the hub's router reports its devices, the default sink, the output the desktop had chosen, is put on bus 1's broadcast end and the default source on bus 2's gather end, their switches on, so the tree plays and hears as the desktop did.
+        The first time sound is configured for a tree, which is when the grant is first issued to it, or a switch or a permit in it first set, buses 1 and 2 are made. The login account holds the permits <RT·code>1.gather</RT·code> and <RT·code>2.broadcast</RT·code>. The first time the hub's router reports its devices, the default sink, the output the desktop had chosen, is put on bus 1's broadcast end and the default source on bus 2's gather end, their switches on, so the tree plays and hears as the desktop did.
       </p>
 
       <p>
@@ -196,53 +195,28 @@
       </ol>
 
       <p>
-        Where each volume is set: an account's, on what its programs produce as it reaches the hub, each of its tunnels into the hub, and for the login account each stream of its own programs; a source device's, on the device itself through WirePlumber, as the desktop sets a device's volume; a bus's, on the bus node, whose broadcast end follows it as it is made with <RT·code>monitor.channel-volumes</RT·code>. An account's volume is set by the account or one above it; a device's and a bus's by the login account.
+        Where each volume is set: an account's, on what its programs produce as it reaches the hub, its gather stream in the hub, and for the login account its gasket's gather node; a source device's, on the device itself through WirePlumber, as the desktop sets a device's volume; a bus's, on the bus node, whose broadcast end follows it as it is made with <RT·code>monitor.channel-volumes</RT·code>. An account's volume is set by the account or one above it; a device's and a bus's by the login account.
       </p>
 
-      <h1>Connection table</h1>
+      <h1>Gasket</h1>
 
       <p>
-        Every account whose switch has been on, or that has held a permit, has a connection table, edited in its window and kept in the storage database. The table is made from the default lines the first time its switch is turned on or a permit issued to it, and is kept for that account from then on, permits or not; a Reset to default button puts the default lines back. Each line takes effect only while the account holds full permits for it.
-      </p>
-
-      <p>
-        The matrix says what is connected; the table refines which programs. A table that names no program, only comments or nothing, leaves the matrix to say it all: every program the account runs plays to each gather end it has in force, and hears each broadcast end it has in force. So an account whose switches and permits are on is never silent for want of table lines.
+        A program's stream is attached to a node of its account's PipeWire, and whatever happens to that node happens to the program: when the node goes, WirePlumber moves the stream elsewhere or ends it, and a program such as a browser can fall silent until its page is loaded again. Every sound failure Account-Tree met up to pass 48 was at such a point, where it touched something a program was attached to: a child's bus sink destroyed under it when a permit was revoked, the hub's bit bucket made again when a bus was deleted, the router and WirePlumber each moving a new stream.
       </p>
 
       <p>
-        For now the table is text, one line to a connection, in order:
+        So the side programs attach to does not change. Each account has a gasket, a pair of null nodes in its PipeWire: <RT·code>Account-Tree.gasket.gather</RT·code>, a sink, its default output, and <RT·code>Account-Tree.gasket.broadcast</RT·code>, a source, its default input. WirePlumber links each new stream to the default node, which is its own work, and the router never touches a program's stream. The gasket is there whatever the matrices say: the switches, the permits, the buses, a repair and a restart of the router all change links behind it, between nodes Account-Tree makes, and no program is told that anything happened. A studio patch bay works the same way: each source has a fixed jack, and the patching is done behind it.
       </p>
 
-      <RT·code>
-        &lt;end&gt;  &lt;bus&gt;  &lt;program&gt;
-      </RT·code>
+      <ol>
+        <li><em>Lingering.</em> The gasket's nodes are made with <RT·code>object.linger</RT·code>, so PipeWire keeps them when the router that asked for them ends, and they go only when PipeWire does. A router started again, or started anew with code just installed, finds them there. When PipeWire itself starts again, the router makes them again as soon as it reaches PipeWire, and WirePlumber, which remembers the default output and input, gives the programs that come back the gasket.</li>
+        <li><em>Not in PipeWire's configuration.</em> The nodes could be written into the account's own PipeWire configuration, and exist from the moment PipeWire starts. That was not done: with the router not running, or Account-Tree removed, they would keep the account's sound in nodes nothing links, for good, where a lingering node goes with the next start of PipeWire.</li>
+        <li><em>The default.</em> The router keeps the gasket as the account's default output and input, as the desktop records a person's choice, <RT·code>default.configured.audio.sink</RT·code> and <RT·code>.source</RT·code>: in the login account the desktop's sound settings list the real devices, and choosing one there would take the account's programs past the patch panel. Should something keep choosing another, the router puts the gasket back three times, then leaves it and says so.</li>
+        <li><em>A program remembered on a device.</em> WirePlumber remembers, for each program, a device it was once moved to, and takes it there again when it starts, past the gasket. In the hub, the router gives such a stream the gasket as its target, the way a mixer moves a stream, and WirePlumber moves it and remembers the gasket for that program from then on: one move for each program, not a contest. A stream is moved three times at most.</li>
+        <li><em>Silence.</em> With nothing in force, the gasket is linked nowhere, and what the account plays goes nowhere; the bit bucket of earlier passes is no longer needed.</li>
+      </ol>
 
-      <p>
-        The end is <RT·code>gather</RT·code> or <RT·code>broadcast</RT·code>. The bus is its number. The program is a pattern: a regular expression matched in full against the program's name, the file name of its executable, which PipeWire gives as <RT·code>application.process.binary</RT·code>. A blank line, or a line beginning with <RT·code>#</RT·code>, is ignored.
-      </p>
-
-      <p>
-        A table names programs only; a device is a row of its own. Every account's default, the login account's too:
-      </p>
-
-      <RT·code>
-        # every program that plays goes to bus 1
-        gather     1    .*
-        # these programs hear bus 2, where the microphone is
-        broadcast  2    firefox|chromium|chrome|zoom
-      </RT·code>
-
-      <h2>Program line</h2>
-
-      <p>
-        A stream that plays is matched against the table's <RT·code>gather</RT·code> program lines, and a stream that captures against its <RT·code>broadcast</RT·code> program lines. The first line, from the top, whose pattern matches and whose bus end the account holds a full permit for, connects the stream. A stream no line connects goes to the bit bucket.
-      </p>
-
-      <p>
-        Lines name programs, not process ids, so a table holds across logouts and restarts: the person wires an account once, and every new stream of a matching program is connected the same way, in every later session and on every system the storage is plugged into.
-      </p>
-
-      <h2>Device row</h2>
+      <h2>Device row</h2>      <h2>Device row</h2>
 
       <p>
         A device's row is set in the login account's window: its switch, and the bus ends it is on, a sink on broadcast ends and a source on gather ends. While its switch is on and the login account carries the grant for its end, the hub links the device to each bus end it is on, when the device is on this system. One device on several bus ends is several links. A sink on a gather end would be a monitor, the signal going to the speaker fed back onto a bus; it is not built yet, and the cell is not offered.
@@ -250,6 +224,10 @@
 
       <p>
         The hub's router reports the devices of its PipeWire to the records when it starts and whenever they change: each sink and source not Account-Tree's own, with its node name, its description and whether it is the default. A device not recorded yet becomes a row, its switch off. Which devices are on this system now is not recorded on the storage: it is written to <RT·code>/run/Account-Tree/device/</RT·code>, for the windows and the commands to read. So a storage collects a row for each device of every system it is plugged into, with its settings, and a system shows the rows of the devices it does not have with their grant cells hatched grey: a device not on this system cannot be granted sound, as a switch turned on for it would do nothing here, and its settings are kept for the systems that have it. Most devices map from system to system by name: the same headset is the same device on any system. The right button on such a hatched cell offers delete row, and only there, for a person who no longer wants to see a device he does not have.
+      </p>
+
+      <p>
+        A device's description, as PipeWire gives it, is often long, as <RT·code>Plantronics Blackwire 3220 Series Analog Stereo</RT·code>, and the part that tells two devices apart is at one end on one system and at the other on another: two outputs of a laptop's own card differ only at the end, <RT·code>Analog Stereo</RT·code> or <RT·code>Digital Stereo (HDMI)</RT·code>. So the person names a device row, with the right button on its name or its grant cell, in the login account's window; the name is shown in place of the description everywhere, and is kept with the other sound records, on the storage, so it goes with them to another system. Naming it again with no name gives back its device's description. The description stays recorded, and a name's tooltip shows it, with the node name. <RT·code>Account-Tree sound probe</RT·code> lists PipeWire's own short name for each device, its nick, and its profile's description, for a later choice of a shorter default.
       </p>
 
       <p>
@@ -269,13 +247,13 @@
       <h2>Earlier versions of the records</h2>
 
       <p>
-        A tree's records are brought to the current version, 6, the first time the tree is read, once, a version at a time.
+        A tree's records are brought to the current version, 6, the first time the tree is read, once, a version at a time. Pass 49 changed no record: the connection tables stay in the records, unread, as the record's replay runs the statements that wrote them.
       </p>
 
       <ol>
         <li>Version 1, before grant switches and device rows: devices connected by device lines in tables, for accounts holding device permits, and the login account holding every permit. To version 2: each device line in force becomes the device on that bus end, its switch on, and the line a comment saying so; each child account holding a permit has its switch turned on, so what played plays on.</li>
-        <li>Version 2, with bus names: to version 3, a comment line of a default table that named a bus, as <RT·code>"system sound"</RT·code>, names it by number. A switch record of the login account, which version 2 kept, is no longer read: its grant is the system's.</li>
-        <li>Version 3, the login account's own programs not routed: to version 4, the login account's table, when it is still the commented default of earlier versions, is given the default lines. Its permits are left as they were, so a login account that held none is silent until it is issued them.</li>
+        <li>Version 2, with bus names: to version 3, a comment line of a default table that named a bus was renamed by number; the tables are no longer read, so nothing changes now. A switch record of the login account, which version 2 kept, is no longer read: its grant is the system's.</li>
+        <li>Version 3, the login account's own programs not routed: to version 4, the login account's table was given the default lines; routing is by account now, so nothing changes. Its permits are left as they were, so a login account that held none is silent until it is issued them.</li>
         <li>Version 4, one switch for both ends, and an own switch for the whole panel: to version 5, each grant switch that was on is on for both ends, and an own switch that was off is the master switch, off for both ends.</li>
         <li>Version 5, the chosen output and input, <RT·code>@output</RT·code> and <RT·code>@input</RT·code>: to version 6, nothing changes when the tree is read; the first time the hub's router reports its devices, the chosen output's switch and bus ends go to the default sink's row, and the chosen input's to the default source's.</li>
       </ol>
@@ -285,11 +263,11 @@
       <h2>In the hub</h2>
 
       <p>
-        Each bus is a null node in the hub's PipeWire, <RT·code>support.null-audio-sink</RT·code>, which adds together whatever is linked into its input and gives the sum on its monitor. Its media class is <RT·code>Audio/Bus</RT·code>, a class of Account-Tree's own: the PulseAudio server of PipeWire, through which GNOME's sound settings see devices, lists only sinks and sources, so no bus is offered as an output or an input, and none can be chosen as the hub's own output and broadcast into itself. WirePlumber does not link a node of a class it does not know either, so the router makes every link to and from a bus itself, with <RT·code>pw-link</RT·code>, and removes a link between the nodes it links, the buses and the sides of the tunnels and loopbacks it joins to them, that it did not plan. It leaves every other link alone: the device side of a loopback and the bit bucket are WirePlumber's to link, and the person can choose the bit bucket as the hub's output. Should something keep making a link the router removes, the router removes it three times, then leaves it and says so in its log, so that the router and WirePlumber cannot work against each other without end. The hub's wiring therefore does not depend on WirePlumber's version or configuration.
+        Each bus is a null node in the hub's PipeWire, <RT·code>support.null-audio-sink</RT·code>, which adds together whatever is linked into its input and gives the sum on its monitor. Its media class is <RT·code>Audio/Bus</RT·code>, a class of Account-Tree's own: the PulseAudio server of PipeWire, through which GNOME's sound settings see devices, lists only sinks and sources, so no bus is offered as an output or an input, and none can be chosen as the hub's own output and broadcast into itself. WirePlumber does not link a node of a class it does not know either, so the router makes every link to and from a bus itself, with <RT·code>pw-link</RT·code>, and removes a link between two of its own nodes, the gaskets, the buses, the drain and the tunnels' streams, that it did not plan. It leaves every other link alone: WirePlumber links each program's stream to the gasket. Should something keep making a link the router removes, the router removes it three times, then leaves it and says so in its log, so that the router and WirePlumber cannot work against each other without end. The hub's wiring therefore does not depend on WirePlumber's version or configuration.
       </p>
 
       <p>
-        The login account's own programs are streams of the hub itself, so the router links a playing stream's ports into the bus's input, and a recording stream's ports from the bus's monitor, with no FIFO between; see Bit bucket.
+        The login account's own programs play into the hub's own gasket, so for each bus end the login account has in force the router links the gasket's gather monitor into the bus's input, or the bus's monitor into the gasket's broadcast node, with no FIFO between. Another account's gather stream, its FIFO read into the hub, is linked into the bus's input for each gather end it has in force; while it has none, it is linked to the drain, a null node of class <RT·code>Audio/Bus</RT·code>, so its FIFO is read as the account writes it and does not fill with sound to be heard late.
       </p>
 
       <p>
@@ -300,25 +278,37 @@
         A link the router makes and that fails is tried three times at most until the next reload. Each try is a client of PipeWire, which <RT·code>pw-dump</RT·code> reports, which would have the router try again at once, without end. A link that fails because it exists already is taken as made.
       </p>
 
+      <p>
+        PipeWire gives an object's id to a new object once the old one goes, and the router links ports by id. So after the router takes a node or a tunnel away, it links nothing until <RT·code>pw-dump</RT·code> has reported the node and its ports gone, or three seconds have passed: a link made from the graph as it was a moment before would join whatever ports now hold the old ids. Before pass 48 a change to the buses made every node again, the bit bucket's too, and the router linked at once by the old ids: in the test machine's hub that left links from the microphone into the bit bucket, and from the bit bucket into the speaker. Now each bus and the drain is made by a <RT·code>pw-cli</RT·code> of its own, so deleting a bus takes away that bus's node alone, and every stream and link elsewhere is left as it was.
+      </p>
+
+      <p>
+        A tunnel's process can run on while its stream is gone, as when WirePlumber takes away a stream whose target went, and the process does not make it again; the router would see the process running with the same configuration and do nothing, and no change of permits would bring the sound back. So every five seconds the router looks for the node of each tunnel, and of each node it holds, and starts again one whose process runs while its node is not in the graph, three times at most until the next reload, saying so in its log. On the test machine a tunnel's stream taken away by hand was back, and its account heard again, within five seconds.
+      </p>
+
+      <p>
+        While the account's PipeWire is not reached, as when it was restarted, <RT·code>pw-dump</RT·code> shows no node at all, not even PipeWire's own driver. The router then says once that it is waiting, does not start its tunnels and nodes again each time they end, which they would at once, and does not report the hub as having no devices, which would show every device row absent; when PipeWire is reached again it says so and makes what the plan holds. The router does this on time every five seconds, however many events come.
+      </p>
+
       <h2>Between the hub and an account</h2>
 
       <p>
-        For each bus end an account other than the login account holds a full permit for, the request interpreter makes a FIFO, <RT·code>/run/Account-Tree/bus/&lt;account&gt;/&lt;bus number&gt;.&lt;end&gt;</RT·code>. PipeWire's pipe-tunnel opens a FIFO for reading and writing, whichever way it carries sound, so the FIFO gives both the account and the login account reading and writing: it is owned by the account, mode 0600, with the group root, and the login account's access is an ACL entry. A share makes another account a member of the login account's own group, and such an account cannot open it. The directories down to it are root's, mode 0711, so an account passes through to its FIFO by name and lists nothing. A FIFO whose owner or ACL entry no longer matches the accounts' system uids, as after a storage is plugged in again, is made again. Each end of a FIFO is a pipe-tunnel, with the format fixed at both ends, 16-bit stereo at 48 kHz, so the reader interprets the bytes by its own configuration and the writer has nothing to negotiate:
+        Each account of a tree configured for sound, other than the login account, has two FIFOs, <RT·code>/run/Account-Tree/bus/&lt;account&gt;/gather</RT·code> and <RT·code>.../broadcast</RT·code>, whatever its switches and permits: they are part of the gasket, and a change in the matrices changes only what the hub links to them. The request interpreter makes them when the tree is configured, and again whenever they are not what the records ask, which a router's route request checks first; so after pass 49 is installed, the FIFOs of earlier passes, one for each bus end in force and named for it, are replaced as soon as the routers start. PipeWire's pipe-tunnel opens a FIFO for reading and writing, whichever way it carries sound, so the FIFO gives both the account and the login account reading and writing: it is owned by the account, mode 0600, with the group root, and the login account's access is an ACL entry. A share makes another account a member of the login account's own group, and such an account cannot open it. The directories down to it are root's, mode 0711, so an account passes through to its FIFO by name and lists nothing. A FIFO whose owner or ACL entry no longer matches the accounts' system uids, as after a storage is plugged in again, is made again. Each end of a FIFO is a pipe-tunnel stream, with the format fixed at both ends, 16-bit stereo at 48 kHz, so the reader interprets the bytes by its own configuration and the writer has nothing to negotiate:
       </p>
 
       <ul>
-        <li>gather: in the account, a sink named for the bus, whose samples are written to the FIFO; in the hub, a stream that reads the FIFO, which the router links into the bus;</li>
-        <li>broadcast: in the hub, a stream the router links from the bus's monitor, which writes the FIFO; in the account, a source named for the bus, whose samples are read from the FIFO.</li>
+        <li>gather: in the account, a capture stream the router links from its gasket's gather monitor, which writes the FIFO; in the hub, a playback stream that reads the FIFO, which the router links into each bus whose gather end the account has in force, or the drain;</li>
+        <li>broadcast: in the hub, a capture stream the router links from the monitor of each bus whose broadcast end the account has in force, which writes the FIFO; in the account, a playback stream that reads the FIFO, which the router links into its gasket's broadcast node.</li>
       </ul>
 
       <p>
-        Each such stream in the hub carries the account's name and the bus's, so the hub's mixer shows every account on every bus as its own stream, with its own level and mute. Disconnecting one leaves the others alone, and nothing on one account's FIFO reaches another account. The hub reads a gather FIFO as fast as the account writes it: during playback the FIFO was measured holding nothing, so it adds no delay of its own; what delay there is lies in the tunnels' buffers.
+        Each such stream in the hub carries the account's name, so the hub's mixer shows every account as its own stream, with its own level and mute. Disconnecting one leaves the others alone, and nothing on one account's FIFO reaches another account. The hub reads a gather FIFO as fast as the account writes it: during playback the FIFO was measured holding nothing, so it adds no delay of its own; what delay there is lies in the tunnels' buffers.
       </p>
 
       <h2>Router</h2>
 
       <p>
-        The router, <RT·code>Account-Tree_router</RT·code>, with its code in <RT·code>Sound·Router.py</RT·code>, runs under each account from the user unit <RT·code>Account-Tree_router.service</RT·code>, which <RT·code>Account-Tree_admin system configure</RT·code> installs in <RT·code>/etc/systemd/user</RT·code> and enables for every account but the system's own, <RT·code>ConditionUser=!@system</RT·code>. At start, and each time its tree's notice is written, it gives a request to the request gate, <RT·code>sound_route_show</RT·code>, and is answered with its account's program lines in force and, for each bus end the account holds a full permit for, the FIFO to use; the hub's router is answered with the tree's buses, the hub's side of every FIFO of the tree, and the device connections in force. An account in no tree, or in a tree whose login account holds no grant, is answered no route, and its router waits for the next notice. Communication across the privilege boundary goes through the gate; the FIFOs are files because they are the sound channels themselves, and their permissions are the enforcement.
+        The router, <RT·code>Account-Tree_router</RT·code>, with its code in <RT·code>Sound·Router.py</RT·code>, runs under each account from the user unit <RT·code>Account-Tree_router.service</RT·code>, which <RT·code>Account-Tree_admin system configure</RT·code> installs in <RT·code>/etc/systemd/user</RT·code> and enables for every account but the system's own, <RT·code>ConditionUser=!@system</RT·code>. At start, and each time its tree's notice is written, it gives a request to the request gate, <RT·code>sound_route_show</RT·code>, and is answered whether its tree is configured for sound and with its two FIFOs; the hub's router is answered with the tree's buses, every account's FIFOs, each account's bus ends in force, the devices in force, the links between buses and the volumes. A tree whose login account holds no grant has no bus in force: its gaskets are kept, linked nowhere. A tree not configured for sound is left alone: its router keeps no gasket, and its programs play as the desktop has them. An account in no tree is answered no route, and its router waits for the next notice. Communication across the privilege boundary goes through the gate; the FIFOs are files because they are the sound channels themselves, and their permissions are the enforcement.
       </p>
 
       <p>
@@ -326,36 +316,33 @@
       </p>
 
       <ul>
-        <li><em>nodes</em>: the buses, in the hub, and the bit bucket, made by one <RT·code>pw-cli</RT·code> the router keeps running, so they go when the router does;</li>
-        <li><em>processes</em>: each tunnel and each loopback, a <RT·code>pipewire -c &lt;conf&gt;</RT·code> process of its own, its configuration in the account's runtime directory, so that one is started or stopped, and a dead one started again, without restarting the account's PipeWire;</li>
-        <li><em>links</em>, in the hub: between the buses and the tunnels and loopbacks;</li>
-        <li><em>rules</em>, in another account: its program lines, each naming the bus end's sink or source.</li>
+        <li><em>gasket</em>: its two nodes, made if missing, lingering, and never taken away;</li>
+        <li><em>nodes</em>, in the hub: the buses and the drain, each made by a <RT·code>pw-cli</RT·code> of its own the router keeps running, so a node goes when the router does, and one is made or taken away without touching the others;</li>
+        <li><em>processes</em>: each tunnel, a <RT·code>pipewire -c &lt;conf&gt;</RT·code> process of its own, its configuration in the account's runtime directory, so that one is started or stopped, and a dead one started again, without restarting the account's PipeWire;</li>
+        <li><em>links</em>: in another account, its gasket to its two tunnels; in the hub, the gaskets and the tunnels to the buses, an account's gather stream on no bus to the drain, and the links between buses;</li>
+        <li><em>devices</em> and <em>volumes</em>, in the hub: each device on a bus end, and each producer's volume.</li>
       </ul>
 
       <p>
-        The router watches its account's PipeWire with <RT·code>pw-dump --monitor</RT·code>. As nodes and ports come and go it makes the links that are missing; and to each new stream of a program it gives a target with <RT·code>pw-metadata</RT·code>, in the default metadata, the target's node name typed <RT·code>Spa:String</RT·code>, the form WirePlumber's own documents give, as a patch tool does when a person moves a stream by hand: the bus end the first matching line names, matched against the program's <RT·code>application.process.binary</RT·code>, or the bit bucket. WirePlumber is not relied on to follow the target: the router links the stream to it itself, port to port by id, channel by channel, and removes a link between the stream and any other node, as the link to the chosen output WirePlumber gives a new stream before it reads the target. So a stream reaches only what its account's lines in force give it, whether or not WirePlumber follows targets. Should something keep making a link the router removes, the router stops removing it after three times, and says so in its journal, rather than the two working against each other without end; a reload starts the count again. The router reads <RT·code>pw-dump</RT·code>'s output as it comes, so a new stream or link is acted on at once. The streams and nodes Account-Tree makes carry the property <RT·code>account_tree.stream</RT·code>, and the router leaves them alone.
+        The router watches its account's PipeWire with <RT·code>pw-dump --monitor</RT·code>. As nodes and ports come and go it makes the links that are missing and removes those between its own nodes it does not plan; it keeps the gasket as the default; and in the hub it moves to the gasket a stream WirePlumber sent to a device; see Gasket. Should something keep making a link the router removes, the router stops removing it after three times, and says so in its journal, rather than the two working against each other without end; a reload starts the count again. The router reads <RT·code>pw-dump</RT·code>'s output as it comes, so a change is acted on at once. The streams and nodes Account-Tree makes carry the property <RT·code>account_tree.stream</RT·code>, and the router does not take them for a program's or a device's.
       </p>
 
       <p>
-        After any change to a tree, the request interpreter, or the administrator's program, writes the tree's notice, <RT·code>/run/Account-Tree/notice/&lt;login account&gt;</RT·code>, a file of root's, mode 0644, in a directory of mode 0711 (<RT·code>Notice.py</RT·code>). Every router of the tree, and every window open on an account of it, holds a watch on the file through Linux's inotify: the kernel keeps the watch on the file's inode and, when the file is written, makes the watcher's descriptor readable, so the router's thread, waiting in <RT·code>select</RT·code>, and the window's main loop wake. Nothing polls, and no list of watchers is kept: the kernel holds the watches, and a process that ends holds none. The notice carries no data; each reader asks the gate again, with its own authority. A reload changes only what the new plan changes: a tunnel, a loopback or the node holder whose description is the same keeps running, so the sound already flowing goes on. SIGHUP, as <RT·code>systemctl --user reload Account-Tree_router.service</RT·code> sends, also reloads a router. A request that fails, unlike an answer of no route, leaves what runs in place.
+        After any change to a tree, the request interpreter, or the administrator's program, writes the tree's notice, <RT·code>/run/Account-Tree/notice/&lt;login account&gt;</RT·code>, a file of root's, mode 0644, in a directory of mode 0711 (<RT·code>Notice.py</RT·code>). Every router of the tree, and every window open on an account of it, holds a watch on the file through Linux's inotify: the kernel keeps the watch on the file's inode and, when the file is written, makes the watcher's descriptor readable, so the router's thread, waiting in <RT·code>select</RT·code>, and the window's main loop wake. Nothing polls, and no list of watchers is kept: the kernel holds the watches, and a process that ends holds none. The notice carries no data; each reader asks the gate again, with its own authority. A reload changes only what the new plan changes: a tunnel or a node whose description is the same keeps running, so the sound already flowing goes on. SIGHUP, as <RT·code>systemctl --user reload Account-Tree_router.service</RT·code> sends, also reloads a router. A request that fails, unlike an answer of no route, leaves what runs in place.
       </p>
 
       <p>
-        A router runs for as long as its account's session, so it outlives an installation of a new Account-Tree. The guard refuses a journal composed against another definition of the request language than its own, and a router still holding the old one would be refused from then on. So the router compares, at each reload and every few seconds, the files of the installed program with those it started from, and when they differ it ends its tunnels and nodes and runs the program anew in its own process: the sound stops for the moment the new router takes to start, and the new code carries on.
+        A router runs for as long as its account's session, so it outlives an installation of a new Account-Tree. The guard refuses a journal composed against another definition of the request language than its own, and a router still holding the old one would be refused from then on. So the router compares, at each reload and every few seconds, the files of the installed program with those it started from, and when they differ it ends its tunnels and nodes and runs the program anew in its own process: the sound stops for the moment the new router takes to start, and the new code carries on. The gasket stays through it, so no program is moved or ended.
+      </p>
+
+      <h2>Log</h2>
+
+      <p>
+        The router writes a line for each thing it does or fails to do: each gasket node made, each node made or taken away, each tunnel started or stopped, the gasket made the default, each stream moved to the gasket, each link made or removed and each one it gives up on, each volume set, each report of the devices, a node that went, PipeWire not reached and reached again, and each reload. Run from its user unit, its lines go to the account's journal, with the time of each, and an error it does not survive goes there too, with where it happened, before systemd starts it again. <RT·code>journalctl --user -u Account-Tree_router.service</RT·code> shows them. <RT·code>Account-Tree sound probe</RT·code> prints the last 200 of them with the rest of what the account's sound is doing, so its output, taken in the account where a sound stops, soon after, holds what is needed to find why. Installing Account-Tree starts the routers again, which puts things right as often as not, so the probe is best taken before installing. Each request a window makes, and what came of it, is in the window's Request log, kept between openings.
       </p>
 
       <p>
         Man-In-Grey carries a call across the privilege boundary: one journal, from one account, played once, with its answer. A notice is the other direction, from root to every process of a tree at once, and says only that something changed; what changed is then read through the gate. So the requests go through Man-In-Grey, and the notice is a file written and watched.
-      </p>
-
-      <h2>Bit bucket</h2>
-
-      <p>
-        In a child account the bit bucket's two null nodes are the default output and input, by their session priority, and with the bus sinks and sources they are the only audio devices the account has, since it has no access to <RT·code>/dev/snd</RT·code>. Its sound settings show the bus ends it reaches by the buses' names, and a person in that account can move a stream among them with the ordinary tools. A stream that appears before the router has seen it is never heard and hears nothing.
-      </p>
-
-      <p>
-        The hub has a bit bucket too, at the lowest priority, so that its default output and input stay the devices the person chose, since that choice is what <RT·code>@output</RT·code> and <RT·code>@input</RT·code> mean. Its router gives every stream of the login account's own programs the bit bucket as its target, so WirePlumber does not take it to the chosen device, and then links the stream, port to port within the hub, to the bus end the first matching line of the login account's table names, while the login account holds that permit in force; a stream no such line names is left on the bit bucket. A stream reaches the chosen device for the moment before the router moves it. Ports are linked by id, as the node names of two streams of one program can be the same.
       </p>
 
       <h2>Session</h2>
@@ -365,7 +352,7 @@
       </p>
 
       <p>
-        A user manager reads the enabled user units as it starts. One that was running before the router's unit was enabled, as the login account's is when Account-Tree is installed during its session, has not started the router, and its unit shows as disabled until it reads its units again; with no router, the hub has no buses, no tunnels and no bit bucket, and every program plays straight to the chosen device, whatever the matrices say. So the router is started from two places as well:
+        A user manager reads the enabled user units as it starts. One that was running before the router's unit was enabled, as the login account's is when Account-Tree is installed during its session, has not started the router, and its unit shows as disabled until it reads its units again; with no router, the hub has no buses and no tunnels; with no gasket yet, every program plays straight to the chosen device, whatever the matrices say, and with a gasket left from an earlier run, nothing is heard. So the router is started from two places as well:
       </p>
 
       <ol>
@@ -392,6 +379,7 @@
         <li><RT·code>sound_bus</RT·code>: the login account's database uid, the bus's number, and when it was made. Its <RT·code>name</RT·code> column is from when buses had names: the record's replay runs the statements that wrote it, so the column stays, and a bus made now holds its number there.</li>
         <li><RT·code>sound_permit_bus_end</RT·code>: one row for each bus end permit an account holds: the account's database uid, the bus number, the end, and when it was issued, in the column <RT·code>made</RT·code>.</li>
         <li><RT·code>sound_device_row</RT·code>: each device the storage has seen, on any system: the login account's database uid, the device's node name, its kind, <RT·code>sink</RT·code> or <RT·code>source</RT·code>, its description as last seen, and when it was first seen.</li>
+        <li><RT·code>sound_device_row_label</RT·code>: the person's name for a device row, shown in place of its description.</li>
         <li><RT·code>sound_device_row_on</RT·code> and <RT·code>sound_device_row_bus_end</RT·code>: each device row whose switch is on, and each bus end a device is on.</li>
         <li><RT·code>sound_bus_position</RT·code>, <RT·code>sound_bus_off</RT·code> and <RT·code>sound_bus_retired</RT·code>: each bus's place, left to right; each disabled bus; each retired bus number.</li>
         <li><RT·code>sound_bus_volume</RT·code>, <RT·code>sound_account_volume</RT·code> and <RT·code>sound_device_row_volume</RT·code>: the volume, limit and mute of each bus's broadcast, each account's programs, and each source device; a producer with no row is at 100 percent, limit 100, not muted.</li>
@@ -401,7 +389,7 @@
         <li><RT·code>sound_grant_switch_end</RT·code>: one row for each account and end whose grant switch is on: its database uid, the end, and when it was turned on.</li>
         <li><RT·code>sound_master_off</RT·code> and <RT·code>sound_self_off</RT·code>: one row for each account and end whose master switch, or self switch, is off: its database uid, the end, and when it was turned off.</li>
         <li><RT·code>sound_grant_switch</RT·code> and <RT·code>sound_own_off</RT·code>: the one switch of versions 2 to 4, and the own switch of version 4, read only to bring a tree to version 5.</li>
-        <li><RT·code>sound_connection</RT·code>: the lines of each account's connection table: the account's database uid, the line number, the end, the bus number, the kind of endpoint, <RT·code>program</RT·code> or <RT·code>comment</RT·code>, and the pattern or the comment's text. <RT·code>device</RT·code> is a kind version 1 wrote.</li>
+        <li><RT·code>sound_connection_table</RT·code> and <RT·code>sound_connection</RT·code>: the connection tables of passes before 49, each account's lines, a program pattern or a comment for a bus end. No longer read, except that a login account's table marks a tree of version 1 as configured, and a table's device lines, which version 1 wrote, become device settings in version 2.</li>
         <li><RT·code>sound_permit_device</RT·code>: the device permits of version 1, read only to bring a tree to version 2.</li>
       </ul>
 
@@ -412,13 +400,12 @@
       <h1>Request and command</h1>
 
       <ul>
-        <li><RT·code>sound_show</RT·code>(account_name, &gt;sound): the tree's buses with the accounts and devices on each end; whether the grant reaches the account; the marks of the rows of the account, of the devices and of its child accounts; the links between buses; the account's connection table. The window reads this.</li>
+        <li><RT·code>sound_show</RT·code>(account_name, &gt;sound): the tree's buses with the accounts and devices on each end; whether the grant reaches the account; the marks of the rows of the account, of the devices and of its child accounts; and the links between buses. The window reads this.</li>
         <li><RT·code>sound_permit_issue</RT·code>(account_name, permit) and <RT·code>sound_permit_revoke</RT·code>(account_name, permit), where the permit is <RT·code>grant.gather</RT·code> or <RT·code>grant.broadcast</RT·code>, the account's grant switch for that end, or a bus end, as <RT·code>1.gather</RT·code>: turn it on or issue it, or the reverse. Accepted when the account named is below the asking account, or, for a bus end, is the asking account and that is the login account; the login account's grant is refused, being the system's.</li>
         <li><RT·code>sound_own_on</RT·code>(account_name, switch) and <RT·code>sound_own_off</RT·code>(account_name, switch), the switch <RT·code>master.&lt;end&gt;</RT·code> or <RT·code>self.&lt;end&gt;</RT·code>: turn one of an account's own switches on or off. Accepted for the asking account and an account below it.</li>
         <li><RT·code>sound_device_issue</RT·code>(device, permit) and <RT·code>sound_device_revoke</RT·code>(device, permit): a device row's switch, with <RT·code>grant</RT·code>, or a bus end it is put on or taken off; the device by its node name. Its switch is not turned on while the device is not on this system. Accepted for the login account alone.</li>
-        <li><RT·code>sound_device_delete</RT·code>(device): delete the row of a device not on this system. <RT·code>sound_device_report</RT·code>(list of devices): the hub's router reports its devices. Both for the login account alone.</li>
+        <li><RT·code>sound_device_delete</RT·code>(device): delete the row of a device not on this system. <RT·code>sound_device_label_set</RT·code>(device, label): name a device row, an empty label giving back its device's description. <RT·code>sound_device_report</RT·code>(list of devices): the hub's router reports its devices. Each for the login account alone.</li>
         <li><RT·code>sound_account_volume_set</RT·code>(account_name, volume, limit, mute), for the account or one above it; <RT·code>sound_device_volume_set</RT·code>(device, volume, limit, mute) and <RT·code>sound_bus_volume_set</RT·code>(bus, volume, limit, mute), for the login account: a signal producer's volume.</li>
-        <li><RT·code>sound_connection_set</RT·code>(account_name, text) and <RT·code>sound_connection_reset</RT·code>(account_name): replace an account's table, or put the default lines back. Accepted for the account itself or an account above it, while the account has a table. A device line is refused.</li>
         <li><RT·code>sound_bus_add</RT·code>(bus), right of the bus, or at the right end for 0; <RT·code>sound_bus_remove</RT·code>(bus); <RT·code>sound_bus_enable</RT·code>(bus) and <RT·code>sound_bus_disable</RT·code>(bus); <RT·code>sound_bus_renumber</RT·code>(): see Bus. Accepted for the login account alone.</li>
         <li><RT·code>sound_bus_link</RT·code>(bus, bus) and <RT·code>sound_bus_unlink</RT·code>(bus, bus): link the first bus's broadcast end to the second's gather end, or unlink them. Accepted for the login account alone.</li>
         <li><RT·code>sound_route_show</RT·code>(&gt;route): what the asking account's router needs, as described under Router.</li>
@@ -437,11 +424,9 @@
         Account-Tree sound device issue|revoke &lt;device&gt; grant
         Account-Tree sound device issue|revoke &lt;device&gt; &lt;bus&gt; gather|broadcast
         Account-Tree sound device delete &lt;device&gt;
+        Account-Tree sound device name &lt;device&gt; [&lt;name&gt;]
         Account-Tree sound device volume &lt;device&gt; &lt;volume&gt; [&lt;limit&gt;] [mute|unmute]
         Account-Tree sound volume &lt;account&gt; &lt;volume&gt; [&lt;limit&gt;] [mute|unmute]
-        Account-Tree sound connection show &lt;account&gt;
-        Account-Tree sound connection set &lt;account&gt; &lt;file&gt;
-        Account-Tree sound connection reset &lt;account&gt;
         Account-Tree sound bus show
         Account-Tree sound bus add [&lt;bus&gt;]
         Account-Tree sound bus remove &lt;bus&gt;
@@ -456,14 +441,17 @@
       <h1>Window</h1>
 
       <p>
-        The Sound panel's title is <RT·code>Sound</RT·code> and the two master switches, gather then broadcast. Below it, the toolbar, with sound functions and help. The panel has three parts:
+        The Sound panel's title is <RT·code>Sound</RT·code> and the two master switches, gather then broadcast. Below it, the toolbar, with sound functions and help. The panel has two parts:
       </p>
 
       <ul>
-        <li><em>Signal producers connected to bus gather end</em> and <em>Signal consumers connected to bus broadcast end</em>, side by side: the two matrices described under Grant switch, each with the grant column, green, and a column for each bus, blue, holding the three-state marks as check boxes: empty, blank; a dash, gray; checked, full; red, a link in a loop. Clicking a blank mark turns it on, clicking another turns it off. The master boxes beside the panel's title turn the window account's master switches off and on, and its own row's grant cells its self switches. A mark the window account cannot change is greyed out: in the login account's window, every mark can change, its own permits, the devices', the buses' and <RT·code>+</RT·code> included; in another account's window its own permits, the devices, the buses and <RT·code>+</RT·code> are set from above, its own row's grant cells, its self switches, change, and its child accounts' rows change.</li>
+        <li><em>Signal producers connected to bus gather end</em> and <em>Signal consumers connected to bus broadcast end</em>, side by side: the two matrices described under Grant switch, each with the grant column, green, and a column for each bus, blue, holding the three-state marks as check boxes: empty, blank; a dash, gray; checked, full; red, a link in a loop. Clicking a blank mark turns it on, clicking another turns it off. The master boxes beside the panel's title turn the window account's master switches off and on, and its own row's grant cells its self switches. A mark the window account cannot change is greyed out: in the login account's window, every mark can change, its own permits, the devices', the buses' and the bus menus included; in another account's window its own permits, the devices, the buses and the bus menus are set from above, its own row's grant cells, its self switches, change, and its child accounts' rows change.</li>
         <li><em>Signal producer volume</em>: see Signal producer volume.</li>
-        <li><em>Connection</em>: the window account's connection table, as text, with Save and Reset to default. A table that is refused stays as typed, and the Request log says which line is wrong. An account with no table yet is told it is made when its switch is first turned on or its first permit issued.</li>
       </ul>
+
+      <p>
+        A row's name is right justified, so it ends beside its row's cells and the eye follows it across; the producers' names in the volume panel are too. A device row's name is the person's name for it, when it has one, else its device's description; the right button on the name, or on the grant cell, names it.
+      </p>
 
       <p>
         Whether the grant arrives is shown by the master boxes; in the login account's window, a box's tooltip gives, when the system issues no grant, the command that issues one. Each change is a request, and the panel is read again after it, with <RT·code>sound_show</RT·code>; a Read again button reads it on demand. Opening a child account's window from this one gives the same panel one generation lower, running under the child account and acting with its authority.
@@ -472,9 +460,10 @@
       <h1>Life cycle</h1>
 
       <ul>
-        <li><em>Grant issued</em>: the tree's notice is written; the hub's router makes the buses and the device connections, and every router in the tree with a full permit connects.</li>
-        <li><em>Grant revoked</em>: the notice is written, and every router in the tree disconnects; the records stay.</li>
-        <li><em>Permit issued or revoked, table saved</em>: the FIFOs are made or deleted, and the notice is written; each router and window of the tree reads again.</li>
+        <li><em>Sound configured</em>, at the first switch or permit set in a tree: the default buses and permits are made, and each account's two FIFOs; each router keeps its account's gasket from then on.</li>
+        <li><em>Grant issued</em>: the tree's notice is written; the hub's router makes the buses and links each connection in force.</li>
+        <li><em>Grant revoked</em>: the notice is written, and the hub's router takes the buses away; the gaskets stay, linked nowhere, and the records stay.</li>
+        <li><em>Switch or permit set</em>: the notice is written; each router and window of the tree reads again, and the hub's router changes the links behind the gaskets.</li>
         <li><em>Enter</em>: the account's systemd <RT·code>--user</RT·code> instance starts its router.</li>
         <li><em>Unplug</em>: the tree's FIFOs are deleted before the system accounts are, so no FIFO outlives the uid it was made for; the routers end with the other processes.</li>
         <li><em>Deallocate</em>: the account's FIFOs and rows are deleted, and the notice is written.</li>
@@ -494,6 +483,8 @@
         <li><em>Found on Turbinia</em>, with WirePlumber 0.5.19: the login account's router never ran, its unit shown disabled, and so no sound passed through Account-Tree there. <em>Built</em>: the router started in the user managers running at <RT·code>system configure</RT·code>, and by the Sound panel when it is not running. Tried on the test machine, which has no user manager: the panel saying the router could not be started, with systemd's error.</li>
         <li><em>Built</em>: <RT·code>Account-Tree sound probe</RT·code>, which prints what the account's sound is doing, changing nothing: Account-Tree's, PipeWire's and WirePlumber's versions; the router's unit, last journal lines and plan; the FIFOs; each audio node and stream; the links; the stream targets of the default metadata; and <RT·code>wpctl status</RT·code>. Run under the login account and under a child account, it shows where a sound stops.</li>
         <li><em>Built</em>, version 6 of the records: a row for each real device, collected on the storage from every system, hatched where the device is not on this system, with a right-button menu that sets the grant and deletes such a row; devices linked to the buses directly; the bus menus, adding with retired numbers, deleting, disabling and renumbering; compact headings; the toolbar with help; signal producer volume for each producer; the matrix routing on its own when a table names no program; the router reading the default metadata, and trying a failing link three times at most. Tried on the test machine: a tree of version 5 brought to version 6, the chosen output's and input's settings given to the default sink and source; the router linking the speaker and the microphone to their buses, channel by channel; bus add, delete, disable and renumber, the record verifying; volumes set on a bus, a source device through WirePlumber, an account's tunnel and the login account's own stream; a device row hatched, its menu, and its row deleted. <em>Not built</em>: the VU meter, and a limit that softens peaks.</li>
+        <li><em>Found on Turbinia</em>: deleting an unused bus stopped the sound, and toggling the switches did not bring it back. On the test machine the same deletion made every node again and left stray links made by old ids, and a tunnel whose stream was taken away stayed silent while its process ran. <em>Built</em>: a <RT·code>pw-cli</RT·code> for each node, so a deletion touches its own bus alone; the router waiting for removed objects to go before linking; a tunnel or node whose node went started again; the router waiting quietly while PipeWire is not reached, reporting no devices then, and not dying when <RT·code>pw-cli</RT·code> ends at once; its regular work done on time however busy the graph; the probe listing the FIFOs it can reach, where it had stopped at the directory it cannot list, with 200 journal lines and each device's names; a device row named by the person; row names right justified. Tried on the test machine: with the login account and a child account both playing, a bus added and deleted, only its node made and taken away, both heard throughout, no stray link; a tunnel's stream taken away by hand, back within five seconds; the login account's PipeWire gone and back, the router saying so once each way and putting back every node, tunnel and link; a device named from the command and from the window, and its device's description given back. <em>Not tried</em>: WirePlumber 0.5, where the deletion was seen.</li>
+        <li><em>Built</em>, pass 49, the gasket: two lingering nodes in each account, its default output and input, which do not change whatever the matrices say; two FIFOs for each account, made whatever its switches and permits, and made again by a router's route request where they are not as the records ask; the hub linking each account's bus ends in force behind the gaskets, and an account's gather stream on no bus to the drain; the router no longer touching a program's stream, except in the hub to move one WirePlumber sent to a device to the gasket, once; the gasket kept as the default; the connection tables, their requests, their commands and the window's Connection panel taken away, routing being by account. Tried on the test machine: a program in the login account and one in a child account, each played with no target, linked by WirePlumber to its gasket and heard on the speaker; the child's permit revoked and issued again, its sound going to the drain and coming back, its stream the same node throughout; a bus added and deleted with both playing; the stand-in microphone heard by a program recording in the child, through bus 2 and the broadcast FIFO; a stream aimed at a device moved to the gasket once; the login account's volume on its gasket, 50 percent giving an eighth; FIFOs of pass 48 replaced at the routers' first request after installing; the routers started again by an install, the gaskets kept and no program moved; the child's PipeWire restarted, its gasket made again and a new program landing on it; the master switch off and on; the record verifying. <em>Not tried</em>: WirePlumber 0.5.</li>
       </ul>
 
       <h1>To verify</h1>
@@ -513,7 +504,7 @@
       </ol>
 
       <p>
-        Tried on IdealX: the user unit starting the router; a child account's program heard on the speakers. Still to try there, PipeWire 1.2 or later and WirePlumber 0.5: the routers reloading when a permit or a table changes, and at <RT·code>enter</RT·code>; the loopbacks following a change of output in GNOME's sound settings, now that the router leaves WirePlumber's links alone; <RT·code>pw-metadata</RT·code> targets under WirePlumber 0.5; the program name Firefox and Chrome give as <RT·code>application.process.binary</RT·code>, which the default line for the microphone matches in full; and a video's lip sync.
+        Tried on IdealX: the user unit starting the router; a child account's program heard on the speakers. Still to try there, and on Turbinia, PipeWire 1.2 or later and WirePlumber 0.5: the routers reloading when a permit changes, and at <RT·code>enter</RT·code>; the gasket kept as the default output and input, and a program WirePlumber remembers on a device moved to the gasket once; a lingering gasket node kept when its router ends; deleting a bus and revoking a permit with sound playing, the program's stream untouched; and a video's lip sync.
       </p>
 
       <h1>Later feature</h1>
@@ -522,17 +513,16 @@
         <li>A VU meter for each signal producer, in the signal producer volume panel, where its place is held.</li>
         <li>A limit that softens peaks rather than cutting them, as a hard cut makes high frequencies; for now the limit is the volume's ceiling.</li>
         <li>A limbo panel, from which a deleted device row, with its settings, can be brought back.</li>
-        <li>A warning before saving a table that makes a loop: a program listening to a bus and playing onto a bus whose sum reaches back to the first.</li>
+        <li>A warning before a connection that makes a loop: an account hearing a bus and playing onto a bus whose sum reaches back to the first.</li>
         <li>Mix-minus: giving an account's broadcast connection the sum of its bus without that account's own contribution.</li>
-        <li>Patterns matched against other stream properties, such as <RT·code>application.name</RT·code> or <RT·code>media.role</RT·code>.</li>
-        <li>A graphical editor for the connection table, in place of the text.</li>
-        <li>A connection mark in the Permit panel: beside each full mark, whether a program of that account is connected to that bus end at the moment, read from the routers and kept current as streams start and stop. With it, the login account's window shows who is on each bus without opening each account's window.</li>
+        <li>A health check, part of the awareness the design calls for: the router comparing the graph with its plan after each change, the gasket, the tunnels, the links and each node's state, showing the result as a light in the toolbar, and repairing what differs by steps, a link made again, a tunnel or node started again, the router started again, and naming what stays wrong; the VU meters showing that signal flows.</li>
+        <li>A connection mark in the matrices: beside each full mark, whether that account is playing or listening at the moment, read from the hub's links and kept current. With it, the login account's window shows who is on each bus without opening each account's window.</li>
       </ul>
 
       <h2>Persistent window, the alternative not taken</h2>
 
       <p>
-        The connection mark answers a need that persistent windows would also answer. Without either, the person at the login account's window sees who holds a permit for each bus end, and has to open each account's window to see its connection table and what is playing. With persistent windows, the windows open at a logout, or at an unplug, would be recorded and opened again at the next login or plug, on any system, so the places being configured come back without a search; it would appeal to people used to patch panel programs, whose patches are lost at logout. The patches themselves are not at stake here, as permits, buses and connection tables are records on the storage, which the routers carry out again wherever it is plugged. Against recording windows: a window belongs to one desktop session on one display, its place, its workspace and whether the person still wants it; a record of it would claim a window open after a crash or an unplug; and reopening windows is the desktop's session restore. The connection mark shows what the search would find, in the one window, so it is the feature planned.
+        The connection mark answers a need that persistent windows would also answer. Without either, the person at the login account's window sees who holds a permit for each bus end, and has to open each account's window to see what it is doing. With persistent windows, the windows open at a logout, or at an unplug, would be recorded and opened again at the next login or plug, on any system, so the places being configured come back without a search; it would appeal to people used to patch panel programs, whose patches are lost at logout. The patches themselves are not at stake here, as switches, permits and buses are records on the storage, which the routers carry out again wherever it is plugged. Against recording windows: a window belongs to one desktop session on one display, its place, its workspace and whether the person still wants it; a record of it would claim a window open after a crash or an unplug; and reopening windows is the desktop's session restore. The connection mark shows what the search would find, in the one window, so it is the feature planned.
       </p>
 
     </RT·article>

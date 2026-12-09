@@ -58,7 +58,7 @@ LIST__KIND = [
   ResourceKind("display" ,"device",
     "permission to open windows on the parent account's display"),
   ResourceKind("sound" ,"device",
-    "permits for the ends of the tree's buses and for the devices, and the connection table; in the Sound window",
+    "switches and permits for the ends of the tree's buses, the devices, and the volumes; in the Sound window",
     "sound__focus"),
   ResourceKind("graphics chip" ,"device",
     "use of the GPU, or of a virtual slice of it"),

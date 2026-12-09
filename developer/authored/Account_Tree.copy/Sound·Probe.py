@@ -16,11 +16,14 @@ What is looked at, in the account the probe runs under:
   router journal     the router's last lines: each stream it routed, each
                      link it made or removed, each error
   router plan        what the router runs for the route Man-In-Grey gives it:
-                     the nodes, tunnels, links and rules
-  FIFO               the FIFOs of the account's bus ends, and in the hub
-                     those of every account of the tree
+                     the gasket, the nodes, the tunnels and the links
+  FIFO               the account's two FIFOs to the hub
   node               each audio node and stream of the account's PipeWire:
                      id, media class, node name, description
+  device             each sound device, a sink or a source not Account-
+                     Tree's own, with the names PipeWire gives it: its
+                     node name, its nick, its description, and its
+                     profile's description
   link               every link, as pw-link -l lists them
   target             the default metadata: each stream's target, and the
                      default sink and source
@@ -36,7 +39,7 @@ from Version import VERSION
 
 UNIT__ROUTER = "Account-Tree_router.service"
 DIRPA__BUS = Path("/run/Account-Tree/bus")
-JOURNAL__LINE = 60
+JOURNAL__LINE = 200
 TIMEOUT = 20
 
 
@@ -72,10 +75,22 @@ def section__router_plan():
   return command__text([str(fpa__router) ,"plan"])
 
 def section__fifo():
+  """
+  The FIFOs of each account's bus ends. The directory of them all is
+  root's, mode 0711: an account passes through it to its own by name, and
+  cannot list it, so then its own alone are listed, and the router plan
+  names the rest.
+  """
   if not DIRPA__BUS.is_dir():
     return f"(no {DIRPA__BUS}: no FIFO is in force on this system)"
-  list__line = []
-  for dirpa in sorted(DIRPA__BUS.iterdir()):
+  try:
+    list__dirpa = sorted(DIRPA__BUS.iterdir())
+    list__line = []
+  except OSError as error:
+    account = pwd.getpwuid(os.getuid()).pw_name
+    list__dirpa = [DIRPA__BUS / account]
+    list__line = [f"({DIRPA__BUS}: {error.strerror}; this account's own alone, by name)"]
+  for dirpa in list__dirpa:
     try:
       list__entry = sorted(dirpa.iterdir())
     except OSError as error:
@@ -83,21 +98,26 @@ def section__fifo():
     list__line.append(f"{dirpa.name}: " + (", ".join(e.name for e in list__entry) or "none"))
   return "\n".join(list__line) or "(none)"
 
-def list__audio_node():
-  "the audio nodes and streams of this account's PipeWire, from pw-dump, or an error text"
+def list__node_props():
+  "the props of each node of this account's PipeWire, from pw-dump, as (id ,props), or an error text"
   try:
     done = subprocess.run(["pw-dump" ,"--no-colors"] ,stdin=subprocess.DEVNULL ,capture_output=True ,text=True
                           ,timeout=TIMEOUT)
     list__object = json.loads(done.stdout or "[]")
   except (OSError ,subprocess.TimeoutExpired ,ValueError) as error:
     return f"(pw-dump: {error})"
+  return [(o["id"] ,(o.get("info") or {}).get("props") or {}) for o in list__object
+          if str(o.get("type" ,"")).endswith(":Node")]
+
+def list__audio_node():
+  "the audio nodes and streams of this account's PipeWire, from pw-dump, or an error text"
+  list__props = list__node_props()
+  if isinstance(list__props ,str): return list__props
   list__node = []
-  for o in list__object:
-    if not str(o.get("type" ,"")).endswith(":Node"): continue
-    props = (o.get("info") or {}).get("props") or {}
+  for i ,props in list__props:
     media_class = str(props.get("media.class" ,""))
     if "Audio" not in media_class: continue
-    list__node.append((o["id"] ,media_class ,props.get("node.name" ,"") ,props.get("node.description")
+    list__node.append((i ,media_class ,props.get("node.name" ,"") ,props.get("node.description")
                        or props.get("application.name") or props.get("application.process.binary") or ""))
   return list__node
 
@@ -105,6 +125,19 @@ def section__node():
   list__node = list__audio_node()
   if isinstance(list__node ,str): return list__node
   return "\n".join(f"{i:>5}  {c:<22} {n}  ({d})" for i ,c ,n ,d in list__node) or "(no audio node)"
+
+def section__device():
+  list__props = list__node_props()
+  if isinstance(list__props ,str): return list__props
+  list__line = []
+  for i ,props in list__props:
+    if props.get("media.class") not in ("Audio/Sink" ,"Audio/Source" ,"Audio/Source/Virtual"): continue
+    if str(props.get("account_tree.stream" ,"")).lower() in ("true" ,"1"): continue
+    list__line += [f"{i:>5}  {props.get('node.name' ,'')}"
+                   ,f"       nick: {props.get('node.nick' ,'-')}"
+                   ,f"       description: {props.get('node.description' ,'-')}"
+                   ,f"       profile: {props.get('device.profile.description' ,'-')}"]
+  return "\n".join(list__line) or "(no sound device)"
 
 def list__section():
   return [
@@ -114,6 +147,7 @@ def list__section():
     ,("router plan" ,section__router_plan())
     ,("FIFO" ,section__fifo())
     ,("node" ,section__node())
+    ,("device" ,section__device())
     ,("link" ,command__text(["pw-link" ,"-l"]))
     ,("target" ,command__text(["pw-metadata" ,"-n" ,"default"]))
     ,("wpctl status" ,command__text(["wpctl" ,"status"]))

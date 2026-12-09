@@ -384,16 +384,6 @@ class LibraryInstruction:
     if not Sound.device__issue(self._asking.pw_name ,device ,permit ,False ,log ,False):
       raise log.failure(f"clearing {permit} of {device}")
 
-  def sound_connection_set(self ,account_name ,text__connection):
-    log = LogInterpreter(self._log)
-    if not Sound.connection__set(self._asking.pw_name ,account_name ,text__connection ,log ,False):
-      raise log.failure(f"setting the connection table of {account_name}")
-
-  def sound_connection_reset(self ,account_name):
-    log = LogInterpreter(self._log)
-    if not Sound.connection__reset(self._asking.pw_name ,account_name ,log ,False):
-      raise log.failure(f"resetting the connection table of {account_name}")
-
   def sound_bus_add(self ,bus__number):
     log = LogInterpreter(self._log)
     if not Sound.bus__add(self._asking.pw_name ,bus__number ,log ,False):
@@ -433,6 +423,11 @@ class LibraryInstruction:
     log = LogInterpreter(self._log)
     if not Sound.device__delete(self._asking.pw_name ,device ,log ,False):
       raise log.failure(f"deleting the device row {device}")
+
+  def sound_device_label_set(self ,device ,label):
+    log = LogInterpreter(self._log)
+    if not Sound.device__label(self._asking.pw_name ,device ,label ,log ,False):
+      raise log.failure(f"naming the device row {device}")
 
   def sound_device_report(self ,list__device_report):
     log = LogInterpreter(self._log)

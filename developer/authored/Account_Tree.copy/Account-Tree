@@ -59,8 +59,8 @@ Usage: Account-Tree <command> [argument ...]
   sound show <account>
                        print the sound of <account>: its tree's buses and who
                        holds a permit for each end, the marks of the permits of
-                       <account> and its child accounts, and its connection
-                       table. A mark is full, the permit held and in force;
+                       <account> and its child accounts, and the links between
+                       buses. A mark is full, the permit held and in force;
                        gray, held and not in force; or blank, not held
   sound permit issue|revoke <account> grant [gather|broadcast]
   sound permit issue|revoke <account> <bus> gather|broadcast
@@ -101,25 +101,18 @@ Usage: Account-Tree <command> [argument ...]
   sound device delete <device>
                        for the login account: delete the row of a device that
                        is not on this system
-  sound connection show <account>
-                       print the connection table of <account>
-  sound connection set <account> <file>
-                       replace the connection table of <account> with the lines
-                       of <file>, - for standard input. A line is
-                         gather|broadcast  <bus>  <endpoint>
-                       the bus its number; the endpoint a regular expression
-                       matched against a program's name. A line beginning with
-                       # is a comment
-  sound connection reset <account>
-                       put back the default connection table of <account>
+  sound device name <device> [<name>]
+                       for the login account: give a device row a name of your
+                       own, shown in place of its device's description, and kept
+                       on the storage with the rest; with no name, the device's
+                       own description again
   sound bus show       print the buses of this account's tree
   sound bus add [<bus>]
                        add a bus right of <bus>, or at the right end, numbered
                        one past the highest in use or retired; for the login
                        account
   sound bus remove <bus>
-                       delete a bus, retiring its number; a connection line
-                       naming it becomes a comment; for the login account
+                       delete a bus, retiring its number; for the login account
   sound bus enable|disable <bus>
                        a disabled bus keeps its connections, and nothing passes
                        through it; for the login account
@@ -473,15 +466,6 @@ def sound__print(sound ,name):
     if r["kind"] == "device":
       print(f"    {r['description']}{'' if r['is__present'] else ', not on this system'}")
   sound__print_link(sound)
-  sound__print_connection(sound ,name)
-
-def sound__print_connection(sound ,name):
-  if not sound["has__table"]:
-    print(f"{name} has no connection table; it is made when its grant switch is first turned on or its first permit issued")
-    return
-  print(f"connection table of {name}")
-  for line in sound["connection"].splitlines():
-    print(f"  {line}")
 
 def volume__parse(list__word ,current):
   """
@@ -513,8 +497,8 @@ def bus__number(sound ,text):
 
 def command__sound(rest):
   import Request·Composer as composer
-  if not rest or rest[0] not in ("show" ,"on" ,"off" ,"permit" ,"device" ,"connection" ,"bus" ,"probe" ,"volume"):
-    print("Error: sound is given show, on, off, permit, device, connection, bus, volume or probe; run Account-Tree for the forms."
+  if not rest or rest[0] not in ("show" ,"on" ,"off" ,"permit" ,"device" ,"bus" ,"probe" ,"volume"):
+    print("Error: sound is given show, on, off, permit, device, bus, volume or probe; run Account-Tree for the forms."
           ,file=sys.stderr)
     return 1
   word ,rest = rest[0] ,rest[1:]
@@ -558,8 +542,12 @@ def command__sound(rest):
       if len(rest) == 2 and rest[0] == "delete":
         report(composer.sound_device_delete(rest[1]))
         return 0
+      if len(rest) >= 2 and rest[0] == "name":
+        report(composer.sound_device_label_set(rest[1] ," ".join(rest[2:])))
+        return 0
       if len(rest) not in (3 ,4) or rest[0] not in ("issue" ,"revoke"):
-        print("Error: sound device is given issue|revoke <device> grant, issue|revoke <device> <bus> <end>, or delete <device>."
+        print("Error: sound device is given issue|revoke <device> grant, issue|revoke <device> <bus> <end>, delete <device>,"
+              " name <device> [<name>], or volume <device> <volume>."
               ,file=sys.stderr)
         return 1
       verb ,device ,rest = rest[0] ,rest[1] ,rest[2:]
@@ -614,29 +602,6 @@ def command__sound(rest):
           print(f"Error: {word__more!r} is neither master, self, gather nor broadcast." ,file=sys.stderr); return 1
       for end in list__end:
         report(composer.sound_own_set(name ,f"{kind}.{end}" ,word == "on"))
-      return 0
-    if word == "connection":
-      if len(rest) < 2 or rest[0] not in ("show" ,"set" ,"reset"):
-        print("Error: sound connection is given show, set or reset, and an account." ,file=sys.stderr); return 1
-      verb ,name = rest[0] ,account_name(rest[1])
-      if name is None: return 1
-      if verb == "show":
-        if len(rest) != 2:
-          print("Error: sound connection show is given one account." ,file=sys.stderr); return 1
-        sound__print_connection(composer.sound_show(name) ,name)
-        return 0
-      if verb == "reset":
-        if len(rest) != 2:
-          print("Error: sound connection reset is given one account." ,file=sys.stderr); return 1
-        report(composer.sound_connection_set(name ,None))
-        return 0
-      if len(rest) != 3:
-        print("Error: sound connection set is given an account and a file, - for standard input." ,file=sys.stderr); return 1
-      try:
-        text = sys.stdin.read() if rest[2] == "-" else open(rest[2] ,encoding="utf-8").read()
-      except OSError as error:
-        print(f"Error: {rest[2]}: {error.strerror}." ,file=sys.stderr); return 1
-      report(composer.sound_connection_set(name ,text))
       return 0
     # bus
     if not rest or rest[0] not in ("show" ,"add" ,"remove" ,"enable" ,"disable" ,"renumber" ,"volume" ,"link" ,"unlink"):

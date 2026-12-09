@@ -27,8 +27,8 @@ what it does in a tooltip.
                  system, sharing with another, and ending a share
   Sound          the two matrices of the tree's buses: the window account,
                  the devices, its child accounts and the buses as rows, and
-                 the window account's connection table; the same form in
-                 every account's window; see document/design_audio.html
+                 each signal producer's volume; the same form in every
+                 account's window; see document/design_audio.html
   Files          copy, move, open and share the files of the window account
                  and the accounts below it
   Request log    what each request did, as the request interpreter reported
@@ -216,6 +216,9 @@ a row's switch; the boxes beside Sound are the whole panel's, one for each matri
 blue cell is a connection in force, a dash is set but without the grant. A device cell hatched grey is a device \
 not on this system: its settings are kept for the systems that have it. The right button on a grant cell gives a \
 menu; the menu above each bus number disables, enables, adds or deletes buses.
+
+An account is connected as a whole: every program of it plays and hears through the same row. To connect one \
+program apart from the others, run it in a child account of its own.
 
 Signal producer volume sets each producer's volume, before the buses sum it."""
 
@@ -744,7 +747,6 @@ def build_window_class(Gtk ,GLib):
       self.child_state__label = []
       self.share__box = None
       self.sound__box = None
-      self.connection__buffer = None
       self.request__text = None
       self.request__buffer = Gtk.TextBuffer()
       self.list__light__name = []
@@ -806,7 +808,6 @@ def build_window_class(Gtk ,GLib):
       elif key == "sound":
         self.sound__box = None
         self.sound__master_box = None
-        self.connection__buffer = None
       elif key == "request":
         self.request__text = None
 
@@ -950,7 +951,7 @@ def build_window_class(Gtk ,GLib):
           ("child" ,"Child account" ,"each child account with its window, its state, enter and deallocate; and making one")
           ,("make" ,"Make" ,"the kinds of resource that can be made for this account, by group")
           ,("share" ,"Share" ,"the accounts this one is shared with, sharing with another, and ending a share")
-          ,("sound" ,"Sound" ,"the tree's buses, the permits of this account and its child accounts, and its connection table")
+          ,("sound" ,"Sound" ,"the tree's buses, the switches and permits of this account and its child accounts, and the volumes")
           ,("files" ,"Files" ,"copy, move, open and share the files of this account and the accounts below it")):
         button = Gtk.Button(label=text)
         button.set_tooltip_text(tooltip)
@@ -1055,7 +1056,7 @@ def build_window_class(Gtk ,GLib):
       return True
 
     def refresh(self):
-      "read every open panel again, after a notice; an unsaved edit of the connection table is kept"
+      "read every open panel again, after a notice"
       self.is__refresh_due = False
       self.light__fill()
       self.child__fill()
@@ -1178,18 +1179,11 @@ def build_window_class(Gtk ,GLib):
       self.request(f"turn the {switch} switch of {name} {'on' if is__on else 'off'}" ,composer.sound_own_set ,name ,switch ,is__on)
       GLib.idle_add(lambda: self.sound__fill() and False)
 
-    def sound__fill(self ,is__edit_kept=True):
+    def sound__fill(self):
       """
-      Fill the Sound panel from sound_show: the grant, the two matrices side
-      by side, and the window account's connection table. With
-      is__edit_kept, a connection table edited and not saved keeps its text.
+      Fill the Sound panel from sound_show: the master switches, the toolbar,
+      the two matrices side by side, and the signal producer volume.
       """
-      edit = None
-      buffer = getattr(self ,"connection__buffer" ,None)
-      if is__edit_kept and buffer is not None and buffer.get_modified():
-        edit = buffer.get_text(buffer.get_start_iter() ,buffer.get_end_iter() ,False)
-      self.connection__buffer = None
-      self.connection__edit = edit
       box = self.sound__box
       if box is None: return             # the Sound window is not open
       box__clear(box)
@@ -1242,9 +1236,6 @@ def build_window_class(Gtk ,GLib):
       frame ,inner = self.panel("Signal producer volume")
       frame.set_halign(Gtk.Align.START)
       inner.append(self.sound__volume(sound ,is__login))
-      box.append(frame)
-      frame ,inner = self.panel("Connection")
-      self.sound__connection(sound ,inner)
       box.append(frame)
       refresh = Gtk.Button(label="read again" ,halign=Gtk.Align.START)
       refresh.set_tooltip_text("read the sound of this account again")
@@ -1332,7 +1323,9 @@ def build_window_class(Gtk ,GLib):
         ] ,f"bus {number}" + ("" if is__login else ": the login account's window changes the buses"))
         menu.set_halign(Gtk.Align.CENTER)
         grid.attach(menu ,column ,0 ,1 ,1)
-      grid.attach(self.label("<b>row</b>" ,markup=True ,wrap=False) ,0 ,1 ,1 ,1)
+      row_head = self.label("<b>row</b>" ,markup=True ,wrap=False)
+      row_head.set_xalign(1)
+      grid.attach(row_head ,0 ,1 ,1 ,1)
       head = self.label("<b>grant</b>" ,markup=True ,wrap=False)
       head.set_halign(Gtk.Align.CENTER)
       head.set_tooltip_text(f"each row's grant switch for {end} ends, independent of the other matrix's: a child's,"
@@ -1359,9 +1352,14 @@ def build_window_class(Gtk ,GLib):
         is__own = i == 2
         is__absent = row["kind"] == "device" and not row["is__present"]
         label = self.label(text ,wrap=False ,dim=is__absent or (row["kind"] == "bus" and row["name"] in set__off))
+        # right justified, so each name ends beside its row's cells
+        label.set_xalign(1)
         if row["kind"] == "device":
-          label.set_tooltip_text(f"{row['name']}" + ("" if row["is__present"] else
-                                                     ": not on this system; its settings are kept"))
+          label.set_tooltip_text("\n".join([row["description__device"] ,row["name"]]
+                                           + ([] if row["is__present"] else ["not on this system; its settings are kept"])
+                                           + (["the right button names it"] if is__login else [])))
+          if is__login:
+            self.right_menu__attach(label ,[("name" ,True ,lambda r=row ,w=label: self.device__name_ask(r ,w))])
         if row["kind"] == "bus":
           if row["name"] in set__loop:
             label.add_css_class("account-tree-loop-label")
@@ -1431,7 +1429,8 @@ def build_window_class(Gtk ,GLib):
             self.right_menu__attach(check ,[
               ("grant on" ,mark == "blank" and not is__absent ,lambda t=toggle: t(True))
               ,("grant off" ,mark != "blank" ,lambda t=toggle: t(False))
-            ] + ([("delete row" ,True ,lambda r=row: self.sound__device_delete(r))] if is__absent else []))
+            ] + ([("name" ,True ,lambda r=row ,w=check: self.device__name_ask(r ,w))] if row["kind"] == "device" else [])
+              + ([("delete row" ,True ,lambda r=row: self.sound__device_delete(r))] if is__absent else []))
           grid.attach(check ,column ,i ,1 ,1)
       return grid
 
@@ -1475,7 +1474,9 @@ def build_window_class(Gtk ,GLib):
 
     def volume__row(self ,grid ,i ,text ,producer ,is__able ,send__to):
       "one row of the signal producer volume panel; send__to(volume ,limit ,is__mute) records a change"
-      grid.attach(self.label(text ,wrap=False ,dim=not is__able) ,0 ,i ,1 ,1)
+      name = self.label(text ,wrap=False ,dim=not is__able)
+      name.set_xalign(1)
+      grid.attach(name ,0 ,i ,1 ,1)
       mute = Gtk.ToggleButton(label="mute" ,active=producer["is__mute"])
       reset = Gtk.Button(label="reset")
       reset.set_tooltip_text("the volume as produced, 100%, and the limit at the safe setting, 100%")
@@ -1530,40 +1531,6 @@ def build_window_class(Gtk ,GLib):
       self.request(what ,composer.sound_bus_link ,number__from ,number__to ,is__issue)
       GLib.idle_add(lambda: self.sound__fill() and False)
 
-    def sound__connection(self ,sound ,box):
-      name = self.window_account.name
-      if not sound["has__table"]:
-        box.append(self.label(f"{name} has no connection table; it is made when its grant switch is first turned on or its first permit issued" ,dim=True))
-        return
-      box.append(self.label("one line to a connection:  gather|broadcast  <bus number>  <program>; the program a regular"
-                            " expression matched against a program's name. A line beginning with # is a comment. A device"
-                            " is a row of the matrices, not a line here." ,dim=True))
-      text = Gtk.TextView(wrap_mode=Gtk.WrapMode.NONE ,monospace=True)
-      text.add_css_class("account-tree-text")
-      buffer = text.get_buffer()
-      if self.connection__edit is not None and self.connection__edit != sound["connection"]:
-        buffer.set_text(self.connection__edit)
-        buffer.set_modified(True)
-        box.append(self.label("your edit, not yet saved, is kept while the panel was read again after a change in the tree; save replaces the table with this text"
-                              ,dim=True))
-      else:
-        buffer.set_text(sound["connection"])
-        buffer.set_modified(False)
-      self.connection__buffer = buffer
-      scroller = Gtk.ScrolledWindow(min_content_height=120 ,hexpand=True)
-      scroller.set_child(text)
-      box.append(scroller)
-      save = Gtk.Button(label="save")
-      save.set_tooltip_text(f"replace the connection table of {name} with this text")
-      def do_save(*_):
-        buffer = text.get_buffer()
-        self.sound__connection_set(buffer.get_text(buffer.get_start_iter() ,buffer.get_end_iter() ,False))
-      save.connect("clicked" ,do_save)
-      reset = Gtk.Button(label="reset to default")
-      reset.set_tooltip_text(f"put back the default connection table of {name}")
-      reset.connect("clicked" ,lambda b: self.sound__connection_set(None))
-      box.append(self.row([save ,reset] ,is__expand=False))
-
     def sound__permit_set(self ,row ,permit ,is__issue):
       "issue or revoke a permit or a grant switch of an account's row, or set a device row"
       name = row["name"]
@@ -1577,6 +1544,35 @@ def build_window_class(Gtk ,GLib):
       else:
         self.request(what ,composer.sound_permit_issue ,name ,permit ,is__issue)
       GLib.idle_add(lambda: self.sound__fill() and False)
+
+    def device__name_ask(self ,row ,widget):
+      """
+      A small popover beside widget to name a device row: an entry holding
+      its name now; Enter or name records it; device's own goes back to the
+      description its device gives.
+      """
+      popover = Gtk.Popover()
+      box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
+      entry = Gtk.Entry(text=row["description"] ,width_chars=24)
+      entry.set_tooltip_text(f"its device's description: {row['description__device']}")
+      button__name = Gtk.Button(label="name")
+      button__own = Gtk.Button(label="device's own")
+      button__own.set_tooltip_text(row["description__device"])
+      def done(label):
+        popover.popdown()
+        GLib.idle_add(lambda: self.sound__device_name(row ,label) and False)
+      entry.connect("activate" ,lambda e: done(e.get_text().strip()))
+      button__name.connect("clicked" ,lambda b: done(entry.get_text().strip()))
+      button__own.connect("clicked" ,lambda b: done(""))
+      for w in (entry ,button__name ,button__own): box.append(w)
+      popover.set_child(box)
+      popover.set_parent(widget)
+      popover.connect("closed" ,lambda p: GLib.idle_add(lambda: p.unparent() and False))
+      popover.popup()
+      entry.grab_focus()
+
+    def sound__device_name(self ,row ,label):
+      self.request(f"name the device row {row['name']}" ,composer.sound_device_label_set ,row["name"] ,label)
 
     def sound__device_delete(self ,row):
       self.request(f"delete the device row {row['description']}" ,composer.sound_device_delete ,row["name"])
@@ -1606,13 +1602,6 @@ def build_window_class(Gtk ,GLib):
 
     def sound__device_volume_set(self ,node_name ,volume ,limit ,is__mute):
       self.request(f"set the volume of {node_name}" ,composer.sound_device_volume_set ,node_name ,volume ,limit ,is__mute)
-
-    def sound__connection_set(self ,text):
-      name = self.window_account.name
-      what = f"{'reset' if text is None else 'set'} the connection table of {name}"
-      # a refused table stays in the panel as typed, to be corrected
-      if self.request(what ,composer.sound_connection_set ,name ,text) is not None:
-        self.sound__fill(is__edit_kept=False)
 
     def sound__focus(self):
       "open the Sound window, as the Make window's sound kind asks"

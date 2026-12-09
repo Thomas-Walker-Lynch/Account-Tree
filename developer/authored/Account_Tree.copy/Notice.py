@@ -3,7 +3,7 @@
 Notice - telling the windows and routers of a tree that its records changed
 
 When the request interpreter or the administrator changes a tree, its
-accounts, shares, permits, buses or connection tables, it writes the tree's
+accounts, shares, switches, permits, buses or devices, it writes the tree's
 notice file:
 
   /run/Account-Tree/notice/<login account>    root's, mode 0644, in a

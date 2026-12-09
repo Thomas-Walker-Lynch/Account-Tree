@@ -45,8 +45,7 @@ who asked and what the account tree allows. A journal holds one request.
                        tree's buses with the accounts and devices on each end,
                        whether the grant reaches account_name, the marks of
                        the rows of account_name, the devices and its child
-                       accounts, the links between buses, and account_name's
-                       connection table
+                       accounts, and the links between buses
   sound_permit_issue(account_name ,permit)
   sound_permit_revoke(account_name ,permit)
                        issue account_name a permit, or revoke it: grant.<end>,
@@ -60,13 +59,9 @@ who asked and what the account tree allows. A journal holds one request.
                        or below it
   sound_device_issue(device ,permit)
   sound_device_revoke(device ,permit)
-                       set a device's row, @output or @input, in the asking
+                       set a device row, by its node name, in the asking
                        account's tree, the asking account being its login
                        account: grant, its switch, or a bus end it is put on
-  sound_connection_set(account_name ,text__connection)
-                       replace account_name's connection table with the text
-  sound_connection_reset(account_name)
-                       put account_name's default connection table back
   sound_bus_add(bus__number)
                        add a bus to the asking account's tree, the asking
                        account being its login account, right of the bus
@@ -91,19 +86,24 @@ who asked and what the account tree allows. A journal holds one request.
                        account
   sound_device_delete(device)
                        delete a device row, of a device not on this system
+  sound_device_label_set(device ,label)
+                       give a device row the person's name for it, shown in
+                       place of its device's description; an empty label
+                       takes the name away
   sound_device_report(list__device_report)
                        the hub's router reports the devices of its PipeWire
   sound_bus_remove(bus__number)
-                       remove a bus no connection table names
+                       delete a bus, retiring its number
   sound_bus_link(bus__number ,bus__number)
   sound_bus_unlink(bus__number ,bus__number)
                        link the first bus's broadcast end to the second's
                        gather end, or unlink them, for the login account
   sound_route_show(>route)
-                       what the asking account's router is to do: its program
-                       lines in force and its FIFOs, or, for the login
-                       account, every FIFO of the tree and the device
-                       connections in force
+                       what the asking account's router is to do: whether its
+                       tree is configured for sound, and its two FIFOs; for
+                       the login account, every FIFO of the tree, each
+                       account's bus ends in force, the devices in force, the
+                       links between buses and the volumes
   file_list(account_name ,file_path ,>file_listing)
                        the entries of a directory of account_name, the asking
                        account or one below it, read under account_name; a
@@ -142,7 +142,6 @@ DEFINITION = {
     ,["list__account_name" ,["list" ,"text"]]
     ,["made" ,["dictionary" ,["name" ,"text"] ,["database_uid" ,"integer"] ,["system_uid" ,"integer"]]]
     ,["permit" ,"text"]
-    ,["text__connection" ,"text"]
     ,["bus__number" ,"integer"]
     ,["volume__percent" ,"integer"]
     ,["is__mute" ,"boolean"]
@@ -153,26 +152,27 @@ DEFINITION = {
                         ,["is__default" ,"boolean"]]]
     ,["list__device_report" ,["list" ,"device_report"]]
     ,["device" ,"text"]
+    ,["label" ,"text"]
     ,["sound_mark" ,["dictionary" ,["permit" ,"text"] ,["mark" ,"text"]]]
-    ,["sound_row" ,["dictionary" ,["name" ,"text"] ,["kind" ,"text"] ,["description" ,"text"] ,["is__present" ,"boolean"]
+    ,["sound_row" ,["dictionary" ,["name" ,"text"] ,["kind" ,"text"] ,["description" ,"text"] ,["description__device" ,"text"]
+                    ,["is__present" ,"boolean"]
                     ,["volume__percent" ,"integer"] ,["limit__percent" ,"integer"] ,["is__mute" ,"boolean"]
                     ,["list__mark" ,["list" ,"sound_mark"]]]]
     ,["sound_bus_link" ,["dictionary" ,["from" ,"integer"] ,["to" ,"integer"] ,["is__cycle" ,"boolean"]]]
     ,["sound_master" ,["dictionary" ,["end" ,"text"] ,["is__reached" ,"boolean"] ,["is__on" ,"boolean"]]]
     ,["sound" ,["dictionary" ,["login" ,"text"] ,["has__grant" ,"boolean"] ,["list__master" ,["list" ,"sound_master"]]
                 ,["is__configured" ,"boolean"] ,["list__bus" ,["list" ,"sound_bus"]]
-                ,["list__row" ,["list" ,"sound_row"]] ,["list__bus_link" ,["list" ,"sound_bus_link"]]
-                ,["has__table" ,"boolean"] ,["connection" ,"text"]]]
+                ,["list__row" ,["list" ,"sound_row"]] ,["list__bus_link" ,["list" ,"sound_bus_link"]]]]
     ,["route_bus" ,["dictionary" ,["number" ,"integer"]]]
     ,["route_volume" ,["dictionary" ,["kind" ,"text"] ,["name" ,"text"] ,["volume__percent" ,"integer"]
                        ,["limit__percent" ,"integer"] ,["is__mute" ,"boolean"]]]
-    ,["route_line" ,["dictionary" ,["end" ,"text"] ,["bus__number" ,"integer"] ,["pattern" ,"text"] ,["is__every" ,"boolean"]]]
-    ,["route_fifo" ,["dictionary" ,["account" ,"text"] ,["bus__number" ,"integer"] ,["end" ,"text"] ,["path" ,"text"]]]
+    ,["route_connection" ,["dictionary" ,["account" ,"text"] ,["bus__number" ,"integer"] ,["end" ,"text"]]]
+    ,["route_fifo" ,["dictionary" ,["account" ,"text"] ,["end" ,"text"] ,["path" ,"text"]]]
     ,["route_device" ,["dictionary" ,["device" ,"text"] ,["bus__number" ,"integer"] ,["end" ,"text"]]]
     ,["route_bus_link" ,["dictionary" ,["from" ,"integer"] ,["to" ,"integer"]]]
-    ,["route" ,["dictionary" ,["is__hub" ,"boolean"] ,["list__bus" ,["list" ,"route_bus"]]
+    ,["route" ,["dictionary" ,["is__hub" ,"boolean"] ,["is__configured" ,"boolean"] ,["list__bus" ,["list" ,"route_bus"]]
                 ,["list__volume" ,["list" ,"route_volume"]]
-                ,["list__line" ,["list" ,"route_line"]] ,["list__fifo" ,["list" ,"route_fifo"]]
+                ,["list__connection" ,["list" ,"route_connection"]] ,["list__fifo" ,["list" ,"route_fifo"]]
                 ,["list__device" ,["list" ,"route_device"]] ,["list__bus_link" ,["list" ,"route_bus_link"]]]]
     ,["file_path" ,"text"]
     ,["list__file_path" ,["list" ,"text"]]
@@ -191,11 +191,11 @@ DEFINITION = {
     ,["format__sound_show" ,["in" ,"account_name"] ,["out" ,"sound"]]
     ,["format__sound_permit" ,["in" ,"account_name"] ,["in" ,"permit"]]
     ,["format__sound_device" ,["in" ,"device"] ,["in" ,"permit"]]
-    ,["format__sound_connection_set" ,["in" ,"account_name"] ,["in" ,"text__connection"]]
     ,["format__sound_bus" ,["in" ,"bus__number"]]
     ,["format__sound_bus_renumber"]
     ,["format__sound_bus_volume" ,["in" ,"bus__number"] ,["in" ,"volume__percent"] ,["in" ,"volume__percent"] ,["in" ,"is__mute"]]
     ,["format__sound_device_delete" ,["in" ,"device"]]
+    ,["format__sound_device_label" ,["in" ,"device"] ,["in" ,"label"]]
     ,["format__sound_account_volume" ,["in" ,"account_name"] ,["in" ,"volume__percent"] ,["in" ,"volume__percent"] ,["in" ,"is__mute"]]
     ,["format__sound_device_volume" ,["in" ,"device"] ,["in" ,"volume__percent"] ,["in" ,"volume__percent"] ,["in" ,"is__mute"]]
     ,["format__sound_device_report" ,["in" ,"list__device_report"]]
@@ -223,14 +223,13 @@ DEFINITION = {
     ,"sound_own_off": "format__sound_permit"
     ,"sound_device_issue": "format__sound_device"
     ,"sound_device_revoke": "format__sound_device"
-    ,"sound_connection_set": "format__sound_connection_set"
-    ,"sound_connection_reset": "format__account"
     ,"sound_bus_add": "format__sound_bus"
     ,"sound_bus_enable": "format__sound_bus"
     ,"sound_bus_disable": "format__sound_bus"
     ,"sound_bus_renumber": "format__sound_bus_renumber"
     ,"sound_bus_volume_set": "format__sound_bus_volume"
     ,"sound_device_delete": "format__sound_device_delete"
+    ,"sound_device_label_set": "format__sound_device_label"
     ,"sound_account_volume_set": "format__sound_account_volume"
     ,"sound_device_volume_set": "format__sound_device_volume"
     ,"sound_device_report": "format__sound_device_report"

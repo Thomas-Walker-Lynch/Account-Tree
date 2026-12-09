@@ -125,7 +125,7 @@ Commands:
                                  another system brings no grant with it
   sound grant revoke <login account>
                                  revoke the login account's grant; the tree's buses,
-                                 permits and connection tables stay, dormant
+                                 permits and switches stay, dormant
   sound grant show               print the login accounts holding this system's grant
                                  of sound
   same-account show [storage <dirp_storage>]

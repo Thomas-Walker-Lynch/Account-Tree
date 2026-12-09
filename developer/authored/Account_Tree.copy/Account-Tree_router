@@ -5,10 +5,11 @@ Account-Tree_router - carries out the sound of the account it runs under
 
 usage:
   Account-Tree_router run      carry out this account's sound until stopped:
-                               its tunnels to the hub, its bit bucket, and the
-                               targets of its programs' streams; in the login
-                               account, the tree's buses and their links.
-                               SIGHUP makes it ask the request gate again
+                               its gasket, the account's default output and
+                               input, and its FIFOs to the hub; in the login
+                               account, the tree's buses, the links of each
+                               account's bus ends and the devices. SIGHUP makes
+                               it ask the request gate again
   Account-Tree_router show     print what the request gate answers this
                                account's router
   Account-Tree_router plan     print what the router would run for that answer
