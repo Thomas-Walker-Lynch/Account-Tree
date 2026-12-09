@@ -4,7 +4,8 @@ SystemConfiguration - the systemd units and udev rules Account-Tree places
 
   configure(log ,preview)          write the units and the rules, then have
                                    systemd and udev read them again; with them
-                                   the sound router's user unit
+                                   the sound router's user unit, started in
+                                   every user manager running now
   rule__write(system_db ,log ,preview)
                                    write the rules from the registered storage
 
@@ -170,6 +171,33 @@ def user_unit__write(log ,preview):
   log.line("enabled" ,UNIT__ROUTER ,"for every account, from its next systemd user instance or daemon-reload")
   return True
 
+def user_unit__start(log ,preview):
+  """
+  Start the router in each user manager running now. A user manager reads
+  the enabled units as it starts, at a login or an enter, so one that was
+  running before the unit was enabled has not started the router, and would
+  not until the account logs in again. Each is told to read its units again
+  and to start the router; one that is running it already keeps it. Through
+  systemctl --user --machine=<account>@, which root may give any account's
+  user manager. A failure is reported and the rest go on.
+  """
+  import pwd
+  import SystemAccount as sa
+  dirpa__run_user = Path("/run/user")
+  if not program("systemctl") or not dirpa__run_user.is_dir(): return
+  uid__min = sa.system_uid__min()
+  for dirpa in sorted(dirpa__run_user.iterdir() ,key=lambda d: d.name):
+    if not dirpa.name.isdigit() or int(dirpa.name) < uid__min: continue
+    if not (dirpa / "systemd").is_dir(): continue          # no user manager runs for this uid
+    try:
+      name = pwd.getpwuid(int(dirpa.name)).pw_name
+    except KeyError:
+      continue
+    machine = f"--machine={name}@"
+    if not run_logged(log ,preview ,name ,["systemctl" ,"--user" ,machine ,"daemon-reload"] ,timeout=30): continue
+    if run_logged(log ,preview ,name ,["systemctl" ,"--user" ,machine ,"start" ,UNIT__ROUTER] ,timeout=30):
+      log.line("started" ,f"{UNIT__ROUTER} of {name}" ,"in its user manager running now")
+
 def rule_text(system_db):
   line = [MARK ,"" ,
     "# a FIDO2 key: a systemd device unit while it is plugged in, and a plug of any storage waiting for it",
@@ -242,7 +270,8 @@ def configure(log ,preview):
     file__write(DIRPA__UNIT / name ,text ,log ,preview)
   if run_logged(log ,preview ,"systemd" ,["systemctl" ,"daemon-reload"]):
     log.line("reloaded" ,"systemd units")
-  user_unit__write(log ,preview)
+  if user_unit__write(log ,preview):
+    user_unit__start(log ,preview)
   if not rule__write(system_db ,log ,preview): return
   # tag the keys plugged in now, so that systemd has their device units
   if program("udevadm") and run_logged(log ,preview ,"udev" ,["udevadm" ,"trigger" ,"--action=change" ,"--subsystem-match=hidraw"]):

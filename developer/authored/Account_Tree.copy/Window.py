@@ -187,6 +187,35 @@ def terminal__argv(argv):
   return None
 
 
+UNIT__ROUTER = "Account-Tree_router.service"
+
+def router__ensure():
+  """
+  Make sure the sound router of the account the window runs under is
+  running: its user manager starts it at a login or an enter when the unit
+  is enabled, but not when it was enabled after the user manager started.
+  None when it runs, or was started now; otherwise what is wrong, to show
+  in the Sound panel.
+  """
+  if shutil.which("systemctl") is None:
+    return "the sound router cannot be checked: there is no systemctl"
+  def systemctl(*argument):
+    try:
+      done = subprocess.run(["systemctl" ,"--user" ,*argument] ,stdin=subprocess.DEVNULL ,capture_output=True ,text=True
+                            ,timeout=30)
+    except (OSError ,subprocess.TimeoutExpired) as error:
+      return 1 ,str(error)
+    return done.returncode ," ".join((done.stderr or done.stdout).split())
+  status ,_ = systemctl("is-active" ,"--quiet" ,UNIT__ROUTER)
+  if status == 0:
+    return None
+  status ,text = systemctl("start" ,UNIT__ROUTER)
+  if status == 0:
+    return None
+  return (f"the sound router of this account is not running, and starting it failed: {text or f'status {status}'};"
+          f" nothing in these matrices reaches the sound until it runs: systemctl --user status {UNIT__ROUTER}")
+
+
 def build_window_class(Gtk ,GLib):
   import Request·Composer as composer
   from gi.repository import Pango
@@ -830,8 +859,8 @@ def build_window_class(Gtk ,GLib):
     def panel__child_light(self):
       """
       A button for each child account: clicked, it opens the child's window,
-      running under the child; its menu, from the right button, opens a
-      shell in the child, in a new terminal. A number beside a name counts
+      running under the child, to go down the tree; clicked with Shift held,
+      it opens a shell in the child, in a new terminal. A number beside a name counts
       the accounts below that child, at every depth; they are reached from
       the child's own window.
       """
@@ -853,32 +882,36 @@ def build_window_class(Gtk ,GLib):
         count = len(list__account_below(child.name)) - 1
         short = AccountTree.short_name(child.name)
         button = Gtk.Button(label=short + (f"   {count}" if count else ""))
-        tooltip = f"open the window of {child.name}; the right button gives a shell in it"
+        tooltip = f"open the window of {child.name}; with Shift, a shell in it"
         if count:
           tooltip += (f"; {count} account{'' if count == 1 else 's'} below it, reached from its window:"
                       " Child account, then its name")
         button.set_tooltip_text(tooltip)
-        button.connect("clicked" ,lambda b ,c=child: self.open_child_account(c))
-        self.child_menu__attach(button ,child)
+        self.child_click__attach(button ,child)
         flow.append(button)
       box.append(flow)
 
-    def child_menu__attach(self ,button ,child):
-      "the right button on a child's button opens its menu: shell, entering the child in a new terminal"
-      popover = Gtk.Popover()
-      popover.set_parent(button)
-      menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-      shell = Gtk.Button(label="shell" ,has_frame=False)
-      shell.set_tooltip_text(f"enter {child.name} in a new terminal")
-      def do_shell(_):
-        popover.popdown()
-        self.enter(child)
-      shell.connect("clicked" ,do_shell)
-      menu.append(shell)
-      popover.set_child(menu)
-      gesture = Gtk.GestureClick(button=3)
-      gesture.connect("pressed" ,lambda g ,n ,x ,y: popover.popup())
+    def child_click__attach(self ,button ,child):
+      """
+      A click on a child's button opens the child's window; with Shift held,
+      a shell in the child. A gesture in the capture phase notes whether
+      Shift is held as the button is pressed, before the button's own
+      handling, and the button's clicked signal acts on it.
+      """
+      from gi.repository import Gdk
+      held = {"shift": False}
+      gesture = Gtk.GestureClick(button=1)
+      gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+      def pressed(g ,n ,x ,y):
+        held["shift"] = bool(g.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK)
+      gesture.connect("pressed" ,pressed)
       button.add_controller(gesture)
+      def clicked(b):
+        if held["shift"]:
+          self.enter(child)
+        else:
+          self.open_child_account(child)
+      button.connect("clicked" ,clicked)
 
     def row__open(self):
       line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
@@ -1074,6 +1107,7 @@ def build_window_class(Gtk ,GLib):
       self.sound__master_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
       title.append(self.sound__master_box)
       frame.set_label_widget(title)
+      self.router__problem = router__ensure()
       self.sound__fill()
       return frame
 
@@ -1143,6 +1177,9 @@ def build_window_class(Gtk ,GLib):
       self.sound = sound
       is__login = name == sound["login"]
       self.sound__master_fill()
+      problem = getattr(self ,"router__problem" ,None)
+      if problem:
+        box.append(self.label(problem))
       if not sound["is__configured"]:
         box.append(self.label("sound is not configured for the tree yet: the first switch or permit set, or the first bus made,"
                               " makes the default buses" ,dim=True))

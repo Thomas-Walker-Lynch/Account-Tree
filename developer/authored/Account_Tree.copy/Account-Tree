@@ -75,6 +75,10 @@ Usage: Account-Tree <command> [argument ...]
                        account, else through its switch for the end, set by
                        its parent, and its parent carrying it; and the
                        account's master and self switches for the end on
+  sound probe          print what this account's sound is doing: the router's
+                       unit, journal and plan, the FIFOs, the audio nodes, the
+                       links, the stream targets and WirePlumber's view; for
+                       finding why a sound is not heard. Changes nothing
   sound on|off <account> [master|self] [gather|broadcast]
                        turn a switch of <account> on or off, for one end or
                        both: master, by default, for its whole panel, its own
@@ -465,10 +469,18 @@ def bus__number(sound ,text):
 
 def command__sound(rest):
   import Request·Composer as composer
-  if not rest or rest[0] not in ("show" ,"on" ,"off" ,"permit" ,"device" ,"connection" ,"bus"):
-    print("Error: sound is given show, on, off, permit, device, connection or bus; run Account-Tree for the forms." ,file=sys.stderr)
+  if not rest or rest[0] not in ("show" ,"on" ,"off" ,"permit" ,"device" ,"connection" ,"bus" ,"probe"):
+    print("Error: sound is given show, on, off, permit, device, connection, bus or probe; run Account-Tree for the forms."
+          ,file=sys.stderr)
     return 1
   word ,rest = rest[0] ,rest[1:]
+  if word == "probe":
+    import Sound·Probe as probe
+    for title ,text in probe.list__section():
+      print(f"=== {title}")
+      print(text)
+      print()
+    return 0
   current = AccountTree.acting_account().name
   try:
     if word == "show":

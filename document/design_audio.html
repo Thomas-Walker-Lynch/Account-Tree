@@ -331,6 +331,16 @@
         The hub's PipeWire runs while the login account has its session at the seat, which is how an account tree is used: the person logs in to the login account and enters the child accounts from it. A child account's router starts with its systemd <RT·code>--user</RT·code> instance, at <RT·code>enter</RT·code>. A systemd user instance already running when the unit is first installed reads it after <RT·code>systemctl --user daemon-reload</RT·code>, and its router is then started with <RT·code>systemctl --user start Account-Tree_router</RT·code>. Two trees with sessions on one seat each have a hub, and only the hub of the seat's active session reaches the devices.
       </p>
 
+      <p>
+        A user manager reads the enabled user units as it starts. One that was running before the router's unit was enabled, as the login account's is when Account-Tree is installed during its session, has not started the router, and its unit shows as disabled until it reads its units again; with no router, the hub has no buses, no tunnels and no bit bucket, and every program plays straight to the chosen device, whatever the matrices say. So the router is started from two places as well:
+      </p>
+
+      <ol>
+        <li><RT·code>Account-Tree_admin system configure</RT·code>, which the installer runs, has each user manager running now read its units again and start the router, through <RT·code>systemctl --user --machine=&lt;account&gt;@</RT·code>, which root may give any account's user manager.</li>
+        <li>Opening the Sound panel checks the router of the window's account with <RT·code>systemctl --user is-active</RT·code>, and starts it when it is not running. When it cannot be started, the panel says so above the matrices, with the error, as nothing in them reaches the sound until it runs.</li>
+      </ol>
+
+
       <h1>Record</h1>
 
       <p>
@@ -381,6 +391,7 @@
 
       <RT·code>
         Account-Tree sound show &lt;account&gt;
+        Account-Tree sound probe
         Account-Tree sound on|off &lt;account&gt; [master|self] [gather|broadcast]
         Account-Tree sound permit issue|revoke &lt;account&gt; grant [gather|broadcast]
         Account-Tree sound permit issue|revoke &lt;account&gt; &lt;bus&gt; gather|broadcast
@@ -435,6 +446,8 @@
         <li><em>Built</em>: the two matrices, links between buses, and the loop shown red and not made in the hub. Tried on the test machine: links made and unlinked from the command and seen in the window, a loop of two buses and a bus linked to itself shown red, and the hub's plan holding a link once the loop was opened.</li>
         <li><em>Built</em>: buses named by number alone, made with <RT·code>+</RT·code> at the bottom of the matrices, which stand side by side; the same form in every account's window; the login account's grant the system's; a gray mark drawn as a plain dash; version 3 of the records. Tried on the test machine: a tree of version 2 brought to version 3, its default comments renumbered and the record still verifying; <RT·code>+</RT·code> making bus 10; the login account's window with the grant revoked, its held permits plain dashes; a child account's window, the same form with the hub's rows greyed out; a quoted bus name in a table refused; and the hub's plan naming its buses by number.</li>
         <li><em>Built</em>: a grant switch for each end, independent in the two matrices; the master switches beside the Sound panel's title and the self switches in the window account's own row; the router linking each stream to its target itself and removing its other links; the router reading <RT·code>pw-dump</RT·code> as its output comes; version 5 of the records. Tried on the test machine: a tree of version 4 brought to version 5, its switch on for both ends and its own switch off become the master switches off, the record still verifying; the login account's self switch for gather ends off, its program left on the bit bucket and a child's program still reaching bus 1, and on again, linked to bus 1; its master switch for gather ends off, its program and the child's both silent; a stream of the login account linked by hand to the speaker, and a child's stream moved by hand from its bus to the bit bucket, each put back by the router within two seconds; the master boxes and a self cell in the window; and the right button's shell on a child's button in the main window, opening a terminal.</li>
+        <li><em>Found on Turbinia</em>, with WirePlumber 0.5.19: the login account's router never ran, its unit shown disabled, and so no sound passed through Account-Tree there. <em>Built</em>: the router started in the user managers running at <RT·code>system configure</RT·code>, and by the Sound panel when it is not running. Tried on the test machine, which has no user manager: the panel saying the router could not be started, with systemd's error.</li>
+        <li><em>Built</em>: <RT·code>Account-Tree sound probe</RT·code>, which prints what the account's sound is doing, changing nothing: Account-Tree's, PipeWire's and WirePlumber's versions; the router's unit, last journal lines and plan; the FIFOs; each audio node and stream; the links; the stream targets of the default metadata; and <RT·code>wpctl status</RT·code>. Run under the login account and under a child account, it shows where a sound stops.</li>
         <li><em>Not built</em>: a row for each of the hub's devices, beyond the chosen output and input, by role on the storage and matched to each system's devices; see Later feature.</li>
       </ul>
 
