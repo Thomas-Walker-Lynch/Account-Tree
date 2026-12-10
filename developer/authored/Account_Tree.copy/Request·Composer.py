@@ -23,7 +23,11 @@ person's account, which the gate learns from the kernel as its real uid.
   sound_bus_add       ask to add a bus, and the other bus requests
   sound_bus_remove    ask to delete a bus
   sound_route_show    ask what this account's router is to do
+  file_list           ask for the entries of a directory, and the other file
+                      requests: file_copy, file_share, file_unshare,
+                      file_delete and file_open
   list__done          what the interpreter reported doing, from a request's output
+  list__reason        why a request was refused or failed, from its output
 
 The gate is the installed one, setuid root. The journal is composed against
 the definition beside this file, so this file and the installed guard are
@@ -31,7 +35,7 @@ to be of the same installation; when they differ, the guard refuses the
 journal as composed against another definition.
 """
 
-import os ,sys ,tempfile
+import os ,re ,sys ,tempfile
 from pathlib import Path
 
 DIRPA__HERE = Path(__file__).resolve().parent
@@ -169,6 +173,32 @@ def request(what ,operation ,list__argument ,result_type=None):
 def list__done(output):
   "the lines the interpreter wrote, its report of what it did, without the tag that marks them"
   return [line[len("interpreter: "):] for line in output.splitlines() if line.startswith("interpreter: ")]
+
+# the place and name of an instruction, before what is said of it: "@0 file_list: "
+PATTERN__INSTRUCTION = re.compile(r"^@[0-9]+ \w+: ")
+
+def list__reason(output):
+  """
+  Why a request was refused or failed, from its output: what the guard found
+  broken, or the errors the interpreter reported, without the tags that mark
+  them and the request's place in its journal. When neither said, as when the gate itself could not run, every line
+  that speaks of a refusal or a failure.
+  """
+  list__broken ,list__error ,list__failed ,list__other = [] ,[] ,[] ,[]
+  for line in (output or "").splitlines():
+    party ,_ ,rest = line.partition(": ")
+    tag ,_ ,message = rest.partition(": ")
+    message = PATTERN__INSTRUCTION.sub("" ,message)
+    if party == "guard" and tag.endswith("-broken"):
+      list__broken.append(message)
+    elif party == "interpreter" and tag == "error":
+      list__error.append(message)
+    elif party == "interpreter" and tag == "execution-failed":
+      list__failed.append(message)
+    elif any(word in line for word in ("refused" ,"failed" ,"error" ,"cannot")):
+      list__other.append(line.strip())
+  # an execution-failed line gathers the errors reported before it, so it is given only when there are none
+  return list__broken or list__error or list__failed or list__other
 
 def enter(account_name ,display=None ,terminal_type=None):
   """
@@ -362,6 +392,15 @@ def file_share(account_name ,list__path ,list__member):
 def file_unshare(account_name ,list__path):
   "Ask to close the items list__path of account_name's home to its group. Returns output. Raises RequestError."
   return request(f"the request to unshare items of {account_name}" ,"file_unshare"
+                 ,[account_name ,list(list__path)])[1]
+
+def file_delete(account_name ,list__path):
+  """
+  Ask to delete the items list__path of account_name, and everything below
+  them, for good; the caller has the person confirm it first. Returns output.
+  Raises RequestError.
+  """
+  return request(f"the request to delete items of {account_name}" ,"file_delete"
                  ,[account_name ,list(list__path)])[1]
 
 def file_open(account_name ,path ,display=None):

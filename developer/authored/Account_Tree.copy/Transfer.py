@@ -1,7 +1,7 @@
 # -*- mode: python; coding: utf-8; python-indent-offset: 2; indent-tabs-mode: nil -*-
 """
-Transfer - copying and moving files between accounts of a tree, and listing
-an account's directory.
+Transfer - copying and moving files between accounts of a tree, deleting an
+account's files, and listing its directories.
 
 An account administers the accounts below it, so it copies and moves files
 between itself and them, and between them. Each side works under its own
@@ -11,6 +11,7 @@ processes together and writes no file. A copy can therefore do nothing that
 processes under the two accounts could not do themselves.
 
   transfer      copy or move items from one account to another
+  delete        delete items of an account, under the account
   listing__of   list a directory of an account, read under the account
   lock__holder  the transfer holding an account, which the guard checks
 
@@ -36,7 +37,7 @@ The steps of a transfer, run by the request interpreter with root's rights:
      so none goes on with some files old and some new;
   7. place: under the target account, renames, undone all if one fails;
   8. for a move, under the source account, what was read and placed is
-     deleted at the source;
+     deleted at the source, and each directory a merge left empty;
   9. the stage is deleted, under the target account, with what replacing put
      in it; the accounts are thawed, the holds released and the tree's
      notice written.
@@ -110,7 +111,7 @@ def under(entry ,function ,*argument ,dirpa__writable=None ,list__fd__close=()):
       account__become(entry)
       value = {"value": function(*argument)}
     except BaseException as error:
-      value = {"error": f"{type(error).__name__}: {error}"}
+      value = {"error": error__text(error)}
     try:
       data = cbor2.dumps(value)
       view = memoryview(data)
@@ -120,6 +121,17 @@ def under(entry ,function ,*argument ,dirpa__writable=None ,list__fd__close=()):
       os._exit(0)
   os.close(fd__write)
   return pid ,fd__read
+
+def error__text(error):
+  """
+  What a step's failure says to a person: an OSError, the path and the
+  kernel's words; a TransferError, its own; any other, its type as well.
+  """
+  if isinstance(error ,OSError) and error.strerror:
+    return f"{error.filename}: {error.strerror}" if error.filename else error.strerror
+  if isinstance(error ,TransferError):
+    return str(error)
+  return f"{type(error).__name__}: {error}"
 
 def collect(pid ,fd__read):
   "the value of a step started by under, once its process has ended"
@@ -313,6 +325,7 @@ def transfer(asking ,source_name ,list__path ,target_name ,path__target ,option 
     placement = run_under(target ,TP.place ,stage["destination"] ,stage["stage"] ,planned["list__step"])
     placement["list__note"] = planned["list__note"]
     placement["list__step"] = planned["list__step"]
+    placement["list__settled"] = planned["list__settled"]
     if not placement["is__placed"]:
       for problem in placement["list__problem"]:
         log.error("not placed" ,problem)
@@ -329,7 +342,8 @@ def transfer(asking ,source_name ,list__path ,target_name ,path__target ,option 
 
     if option["is__move"]:
       list__item_source = [(top ,parent ,name) for top ,(parent ,name) in zip(list__top ,list__item)]
-      list__note = run_under(source ,TP.source__delete ,list__item_source ,read["list__read"] ,placement["list__placed"])
+      list__note = run_under(source ,TP.source__delete ,list__item_source ,read["list__read"] ,placement["list__placed"]
+                             ,placement["list__settled"])
       for tag ,path ,reason in list__note:
         log.line(tag ,f"{source.pw_name}: {path}" ,reason)
       log.line("deleted" ,f"what was moved, at {source.pw_name}")
@@ -346,6 +360,48 @@ def transfer(asking ,source_name ,list__path ,target_name ,path__target ,option 
     for name in list__held:
       lock__release(name)
     Notice.notice__give(Notice.login__of_name(target.pw_name) ,log ,False)
+
+
+# --------------------------------------------------------------------------------
+# deleting
+
+def delete(account_name ,list__path ,log):
+  """
+  Delete the items list__path of an account, and everything below them, for
+  good, under the account, so nothing is deleted that the account could not
+  delete itself. The account is held, so no transfer of it starts meanwhile;
+  it is not frozen, as a program with a deleted file open keeps it until it
+  closes it. Returns True when all was deleted; reports through log.
+  """
+  entry = pwd.getpwnam(account_name)
+  list__fpa = []
+  for path in list__path:
+    fpa = path__absolute(entry ,path)
+    if fpa == "/":
+      raise TransferError(f"{path} names no item")
+    if fpa not in list__fpa:
+      list__fpa.append(fpa)
+  # an item below another goes with it
+  list__fpa = [f for f in list__fpa if not any(f.startswith(other + "/") for other in list__fpa)]
+  list__held = hold([entry])
+  try:
+    result = run_under(entry ,TP.item__delete ,list__fpa ,entry.pw_dir)
+    if result["list__problem"]:
+      for fpa ,problem in result["list__problem"]:
+        log.error(fpa ,problem)
+      log.line("deleted nothing" ,f"of {account_name}")
+      return False
+    for fpa ,count ,is__gone in result["list__deleted"]:
+      if is__gone:
+        log.line("deleted" ,fpa ,None if count == 1 else f"{count} entries")
+      elif count:
+        log.line("deleted in part" ,fpa ,f"{count} entries")
+    for fpa ,reason in result["list__left"]:
+      log.error(fpa ,f"not deleted: {reason}")
+    return not result["list__left"]
+  finally:
+    for name in list__held:
+      lock__release(name)
 
 
 # --------------------------------------------------------------------------------

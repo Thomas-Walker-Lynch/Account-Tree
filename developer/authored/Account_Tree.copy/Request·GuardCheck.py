@@ -32,6 +32,9 @@ the definition in Request·Language.py. They are LIST__CHECK:
                  file_unshare         the asking account or below it, the
                                       sharing account with its home mounted
                                       and held by no transfer
+                 file_delete          the account is the asking account or
+                                      below it, with its home mounted and held
+                                      by no transfer
                  share_with           the sharing account and each member
                  share_remove         are the asking account or below it, on
                                       one storage, and no member is the
@@ -237,7 +240,7 @@ def check_language(list__instruction_view ,data ,constraint ,gate_invoking_accou
       list__problem += [at + p for p in display__problem(value[2])]
       if not value[2]["display"] and not value[2]["wayland_display"]:
         list__problem.append(at + "no display is given, so there is nothing to open the file on")
-  elif view.operation in ("file_share" ,"file_unshare"):
+  elif view.operation in ("file_share" ,"file_unshare" ,"file_delete"):
     at = f"@{view.index} {view.operation}: "
     value = literal(view)
     list__member = value[2] if view.operation == "file_share" else []
@@ -349,7 +352,7 @@ def check_record(list__instruction_view ,data ,constraint ,gate_invoking_account
           if below:
             found = [f"accounts below {value[0]} remain; deallocate them first: {', '.join(below)}"]
         list__problem += [at + p for p in found]
-      elif view.operation in ("file_share" ,"file_unshare"):
+      elif view.operation in ("file_share" ,"file_unshare" ,"file_delete"):
         account_name = value[0]
         if account_name != gate_invoking_account:
           list__problem += [at + p for p in record.account__below(system_db ,gate_invoking_account ,account_name)]

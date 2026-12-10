@@ -19,7 +19,7 @@ accounts are renamed; until then, a login account whose own name contains '_'
 would be misread as a child account.
 """
 
-import os
+import os ,posixpath
 from dataclasses import dataclass
 from typing import Optional
 
@@ -85,6 +85,25 @@ def list__child_account(parent: str) -> list[Account]:
     if entry.pw_name != parent and split_name(entry.pw_name)[0] == parent:
       result.append(from_entry(entry))
   return result
+
+def path__absolute(path: str ,name: str) -> str:
+  "a path given for the account name: absolute as it is, or from the account's home; in normal form"
+  found = account(name)
+  return posixpath.normpath(posixpath.join(found.home if found else "/" ,path))
+
+def account__holding(path: str ,name: str ,list__name: list[str]) -> str:
+  """
+  The account of list__name whose home holds path, a path given for the
+  account name, or is it; name when no home of theirs does. The files in a
+  home are its account's, so that account is the one to reach them under.
+  Links in the path are not followed: only its text is read.
+  """
+  absolute = path__absolute(path ,name)
+  for other in list__name:
+    found = account(other)
+    if found and (absolute == found.home or absolute.startswith(found.home + "/")):
+      return other
+  return name
 
 def child_account__name(parent: str ,short: str) -> str:
   """

@@ -135,6 +135,10 @@ who asked and what the account tree allows. A journal holds one request.
   file_unshare(account_name ,list__file_path)
                        close each item of account_name's home to its group,
                        under account_name; the shares stay
+  file_delete(account_name ,list__file_path)
+                       delete each item of account_name, the asking account or
+                       one below it, and everything below the item, for good,
+                       under account_name; see Transfer.delete
   file_open(account_name ,file_path ,display)
                        open a file of account_name with the program the desktop
                        gives its kind, xdg-open, started as a session of
@@ -228,6 +232,7 @@ DEFINITION = {
     ,["format__file_open" ,["in" ,"account_name"] ,["in" ,"file_path"] ,["in" ,"display"]]
     ,["format__file_share" ,["in" ,"account_name"] ,["in" ,"list__file_path"] ,["in" ,"list__account_name"]]
     ,["format__file_unshare" ,["in" ,"account_name"] ,["in" ,"list__file_path"]]
+    ,["format__file_delete" ,["in" ,"account_name"] ,["in" ,"list__file_path"]]
   ]
   ,"list__result": ["session" ,"made" ,"sound" ,"route" ,"file_listing" ,"list__sound_health" ,"list__account_name"]
   ,"map__instruction": {
@@ -268,5 +273,6 @@ DEFINITION = {
     ,"file_open": "format__file_open"
     ,"file_share": "format__file_share"
     ,"file_unshare": "format__file_unshare"
+    ,"file_delete": "format__file_delete"
   }
 }

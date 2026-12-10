@@ -13,8 +13,8 @@ account, so the account owns the file. It holds:
   window_size    the size each of the window's windows had when it closed
   window_open    the windows that were open beside the main one when the
                  main one closed; they open again with it
-  file_pane      the account and directory each side of the files window
-                 showed
+  file_pane      the account and directory each panel of the files window
+                 showed: side 0 the source, 1 the destination
   file_option    the choices of the files window: what to do with an item
                  that exists, merge's choice, and the three check boxes
 

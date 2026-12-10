@@ -1,7 +1,7 @@
 # -*- mode: python; coding: utf-8; python-indent-offset: 2; indent-tabs-mode: nil -*-
 """
-Transfer·Place - moving a transfer's stage into place, and, for a move,
-deleting at the source what was placed.
+Transfer·Place - moving a transfer's stage into place; for a move, deleting
+at the source what was placed; and deleting items of an account.
 
 Placement runs under the target account, once the writer has filled the
 stage, a directory beside the destination's entries, on the same file
@@ -25,6 +25,17 @@ system. It works in two passes:
 Every step opens a directory with O_NOFOLLOW and renames entries by name,
 so a link in the destination is an entry: nothing is written through one.
 
+An entry that takes the place of one of its own kind, a file of a file, a
+directory of a directory, takes that one's permission bits, not those it had
+at the source: who can read and write a thing at the destination was decided
+there, and a file opened to the group by a share stays open to it, and a
+private one private, when its contents are replaced. A directory that
+replaces a directory does so at every depth, each entry having the bits of
+the one at its path, when there was one of its kind. The setuid and setgid
+bits are never taken from what is replaced, as they would mark new contents
+with trust given to the old. Any other entry keeps the bits it had at the
+source.
+
 The options, for an item that exists at the destination:
 
   refuse      the transfer stops at the plan
@@ -41,7 +52,13 @@ The options, for an item that exists at the destination:
               merge option too.
 
 placed() lists the paths of the stage whose contents reached the
-destination, for a move to delete their sources.
+destination, for a move to delete their sources. list__settled lists those
+the destination held already, with nothing to place: a directory merged into
+one there, and a link there with the same text. A move deletes such a link
+at the source, and such a directory once it is empty.
+
+item__delete deletes items of an account, under the account, for the request
+file_delete; it has nothing to do with a stage.
 """
 
 import errno ,os ,posixpath ,stat
@@ -54,6 +71,10 @@ O_DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 LIST__EXIST = ("refuse" ,"replace" ,"rename" ,"merge")
 LIST__MERGE = ("update" ,"clobber" ,"skip" ,"rename")
 
+
+# what an entry takes from the one it replaces: the permission bits, and the
+# sticky bit, but not setuid and setgid
+MODE__TAKEN = 0o1777
 
 def name__numbered(name ,number):
   "photo.png -> photo (1).png; a name without a suffix, or a dot file, takes the number at its end"
@@ -85,7 +106,9 @@ class Placement:
     self.list__step = []          # (action ,stage path ,destination path)
     self.list__problem = []       # stops the transfer at the plan
     self.list__note = []          # (tag ,path ,reason) reported
+    self.list__settled = []       # stage paths with nothing to place: merged directories, links already there
     self.set__receiving = set()   # destination directories an entry goes in, "" for the destination
+    self.map__mode__replaced = {} # destination path -> the mode of a directory replaced there, when it was changed
 
   def close(self):
     os.close(self.fd__stage)
@@ -151,6 +174,7 @@ class Placement:
 
   def merge(self ,path__stage ,path__destination ,st__new ,st__old):
     if stat.S_ISDIR(st__new.st_mode) and stat.S_ISDIR(st__old.st_mode):
+      self.list__settled.append(path__stage)
       fd__new = self.open__dir(self.fd__stage ,path__stage)
       fd__old = self.open__dir(self.fd__destination ,path__destination)
       try:
@@ -168,6 +192,7 @@ class Placement:
       return
     if stat.S_ISLNK(st__new.st_mode) and stat.S_ISLNK(st__old.st_mode) \
        and self.readlink(self.fd__stage ,path__stage) == self.readlink(self.fd__destination ,path__destination):
+      self.list__settled.append(path__stage)
       return                        # the same link: nothing to place
     how = self.option["merge"]
     if how == "skip":
@@ -242,6 +267,55 @@ class Placement:
       list__done.append((action ,path__stage ,path__destination))
     return True
 
+  def mode__take(self ,fd__s ,name__s ,fd__d ,name__d):
+    """
+    Give the staged entry the permission bits of the destination's entry it
+    is to replace, when the two are of one kind, and, for directories, each
+    entry below it those of the one at its path. Done in the stage, before
+    the exchange, so the entry is never at the destination with other bits. A
+    directory at the destination that the target account cannot read keeps
+    nothing to compare with: the entries below keep the bits they had.
+    """
+    st__new ,st__old = lstat__at(fd__s ,name__s) ,lstat__at(fd__d ,name__d)
+    if st__new is None or st__old is None \
+       or stat.S_IFMT(st__new.st_mode) != stat.S_IFMT(st__old.st_mode) or stat.S_ISLNK(st__new.st_mode):
+      return
+    if stat.S_ISDIR(st__new.st_mode):
+      try:
+        fd__old = os.open(name__d ,O_DIRECTORY ,dir_fd=fd__d)
+      except PermissionError:
+        fd__old = None
+      if fd__old is not None:
+        try:
+          fd__new = os.open(name__s ,O_DIRECTORY ,dir_fd=fd__s)
+          try:
+            for name in os.listdir(fd__new):
+              try:
+                self.mode__take(fd__new ,name ,fd__old ,name)
+              except PermissionError:
+                break                 # the old directory cannot be searched
+          finally:
+            os.close(fd__new)
+        finally:
+          os.close(fd__old)
+    mode = stat.S_IMODE(st__new.st_mode)
+    taken = mode & ~MODE__TAKEN | stat.S_IMODE(st__old.st_mode) & MODE__TAKEN
+    if taken != mode:
+      os.chmod(name__s ,taken ,dir_fd=fd__s)
+
+  def directory__open(self ,fd ,name):
+    """
+    Moving a directory to another parent rewrites its '..', for which the
+    kernel needs write permission on it, so one without it is given it for
+    the rename. Returns the mode to put back, None when nothing was changed.
+    """
+    st = lstat__at(fd ,name)
+    if st is None or not stat.S_ISDIR(st.st_mode) or st.st_mode & stat.S_IWUSR or st.st_uid != os.geteuid():
+      return None
+    mode = stat.S_IMODE(st.st_mode)
+    os.chmod(name ,mode | stat.S_IWUSR ,dir_fd=fd)
+    return mode
+
   def rename(self ,action ,path__stage ,path__destination):
     dirp__s ,name__s = posixpath.split(path__stage)
     dirp__d ,name__d = posixpath.split(path__destination)
@@ -255,22 +329,40 @@ class Placement:
         os.fchmod(fd__s ,stat.S_IMODE(st.st_mode) | stat.S_IWUSR)
       fd__d = self.open__dir(self.fd__destination ,dirp__d)
       try:
-        Kernel.rename__at(fd__s ,name__s ,fd__d ,name__d ,RENAME_EXCHANGE if action == "replaced" else RENAME_NOREPLACE)
+        if action != "replaced":
+          mode__new = self.directory__open(fd__s ,name__s)
+          Kernel.rename__at(fd__s ,name__s ,fd__d ,name__d ,RENAME_NOREPLACE)
+        else:
+          self.mode__take(fd__s ,name__s ,fd__d ,name__d)
+          mode__new = self.directory__open(fd__s ,name__s)
+          mode__old = self.directory__open(fd__d ,name__d)
+          try:
+            Kernel.rename__at(fd__s ,name__s ,fd__d ,name__d ,RENAME_EXCHANGE)
+          except BaseException:
+            if mode__old is not None: os.chmod(name__d ,mode__old ,dir_fd=fd__d)
+            raise
+          if mode__old is not None:
+            self.map__mode__replaced[path__destination] = mode__old
+        if mode__new is not None:
+          os.chmod(name__d ,mode__new ,dir_fd=fd__d)
       finally:
         os.close(fd__d)
     finally:
       os.close(fd__s)
 
   def undo(self ,action ,path__stage ,path__destination):
-    "put a step back: a replaced entry is exchanged again; a placed one returns to the stage"
+    "put a step back: a replaced entry is exchanged again, with the mode it had; a placed one returns to the stage"
     dirp__s ,name__s = posixpath.split(path__stage)
     dirp__d ,name__d = posixpath.split(path__destination)
     fd__s = self.open__dir(self.fd__stage ,dirp__s)
     try:
       fd__d = self.open__dir(self.fd__destination ,dirp__d)
       try:
+        self.directory__open(fd__d ,name__d)
         if action == "replaced":
           Kernel.rename__at(fd__s ,name__s ,fd__d ,name__d ,RENAME_EXCHANGE)
+          mode = self.map__mode__replaced.pop(path__destination ,None)
+          if mode is not None: os.chmod(name__d ,mode ,dir_fd=fd__d)
         else:
           Kernel.rename__at(fd__d ,name__d ,fd__s ,name__s ,RENAME_NOREPLACE)
       finally:
@@ -286,15 +378,17 @@ class Placement:
 def plan(dirpa__destination ,name__stage ,list__item ,option ,uid):
   """
   Under the target account: the plan. Returns a dictionary: is__planned,
-  list__problem, list__note (tag ,path ,reason) and list__step (action
-  ,stage path ,destination path). Changes nothing.
+  list__problem, list__note (tag ,path ,reason), list__step (action
+  ,stage path ,destination path) and list__settled (stage path). Changes
+  nothing.
   """
   placement = Placement(dirpa__destination ,name__stage ,list__item ,option ,uid)
   try:
     is__planned = placement.plan()
     return {"is__planned": is__planned ,"list__problem": placement.list__problem
             ,"list__note": [list(n) for n in placement.list__note]
-            ,"list__step": [list(s) for s in placement.list__step]}
+            ,"list__step": [list(s) for s in placement.list__step]
+            ,"list__settled": placement.list__settled}
   finally:
     placement.close()
 
@@ -317,19 +411,27 @@ def place(dirpa__destination ,name__stage ,list__step):
 def is__placed_path(path ,list__placed):
   return any(path == p or path.startswith(p + "/") for p in list__placed)
 
-def source__delete(list__item_source ,list__read ,list__placed):
+def source__delete(list__item_source ,list__read ,list__placed ,list__settled=()):
   """
-  For a move, under the source account: delete what was read and placed,
-  deepest first. list__item_source maps each item's stage name to the
-  (parent directory ,name) it was read from. A file, link or named pipe is
-  deleted only when it is still the one read, the same device and inode; a
-  directory only when it is empty, so an entry made in it during the copy
-  stays, with the directory. Returns list__note (tag ,path ,reason).
+  For a move, under the source account: delete what was read and placed, and
+  what the destination held already, list__settled, deepest first.
+  list__item_source maps each item's stage name to the (parent directory
+  ,name) it was read from. A file, link or named pipe is deleted only when it
+  is still the one read, the same device and inode; a directory only when it
+  is empty, so an entry made in it during the copy, or one a merge skipped,
+  stays, with the directory. A directory of the items without its owner's
+  write permission is given it, as its entries cannot be deleted otherwise,
+  and has its mode put back when it stays. Returns list__note (tag ,path
+  ,reason).
   """
   map__item = {name: (dirpa ,real) for name ,dirpa ,real in list__item_source}
+  set__settled = set(list__settled)
+  def is__gone(path):
+    return path in set__settled or is__placed_path(path ,list__placed)
   list__note = []
+  map__mode = {}                    # stage path -> the mode of a directory given write permission
   for path ,kind ,device ,inode in sorted(list__read ,key=lambda r: r[0].count("/") ,reverse=True):
-    if not is__placed_path(path ,list__placed):
+    if not is__gone(path):
       continue
     top ,_ ,rest = path.partition("/")
     if top not in map__item:
@@ -337,6 +439,7 @@ def source__delete(list__item_source ,list__read ,list__placed):
     dirpa__parent ,name__top = map__item[top]
     full = posixpath.join(name__top ,rest) if rest else name__top
     dirp ,name = posixpath.split(full)
+    path__parent = posixpath.dirname(path)
     try:
       fd__parent = os.open(dirpa__parent ,os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
       try:
@@ -351,12 +454,19 @@ def source__delete(list__item_source ,list__read ,list__placed):
         st = lstat__at(fd ,name)
         if st is None:
           continue
+        if path__parent and is__gone(path__parent) and path__parent not in map__mode:
+          mode = stat.S_IMODE(os.fstat(fd).st_mode)
+          if not mode & stat.S_IWUSR:
+            os.fchmod(fd ,mode | stat.S_IWUSR)
+            map__mode[path__parent] = mode
         if kind == "directory":
           try:
             os.rmdir(name ,dir_fd=fd)
           except OSError as error:
+            if path in map__mode:
+              os.chmod(name ,map__mode[path] ,dir_fd=fd)
             if error.errno in (errno.ENOTEMPTY ,errno.EEXIST):
-              list__note.append(("kept" ,path ,"an entry not copied is in it"))
+              list__note.append(("kept" ,path ,"an entry not moved is in it"))
             else:
               raise
         elif (st.st_dev ,st.st_ino) == (device ,inode):
@@ -373,45 +483,102 @@ def source__delete(list__item_source ,list__read ,list__placed):
 def tree__delete(fd__parent ,name):
   """
   Delete name in the directory fd__parent and everything below it, following
-  no link. A directory without its owner's write permission is given it
-  first, as its entries cannot be deleted otherwise; an entry that still
-  cannot be deleted, as another account's directory, is reported and left.
-  Returns the list of (path ,reason) left.
+  no link. A directory without its owner's read, write or search permission
+  is given it first, as its entries cannot be deleted otherwise; an entry
+  that still cannot be deleted, as one in another account's directory, is
+  reported and left. Returns the number of entries deleted, and the list of
+  (path ,reason) left.
   """
-  list__left = []
   st = lstat__at(fd__parent ,name)
   if st is None:
-    return list__left
+    return 0 ,[]
   if not stat.S_ISDIR(st.st_mode):
     try:
       os.unlink(name ,dir_fd=fd__parent)
     except OSError as error:
-      list__left.append((name ,error.strerror))
-    return list__left
+      return 0 ,[(name ,error.strerror)]
+    return 1 ,[]
+  count ,list__left = 0 ,[]
   try:
+    if st.st_mode & stat.S_IRWXU != stat.S_IRWXU and st.st_uid == os.geteuid():
+      os.chmod(name ,stat.S_IMODE(st.st_mode) | stat.S_IRWXU ,dir_fd=fd__parent)
     fd = os.open(name ,O_DIRECTORY ,dir_fd=fd__parent)
   except OSError as error:
-    return [(name ,error.strerror)]
+    return 0 ,[(name ,error.strerror)]
   try:
-    if not st.st_mode & stat.S_IWUSR:
-      try:
-        os.fchmod(fd ,stat.S_IMODE(st.st_mode) | stat.S_IRWXU)
-      except OSError:
-        pass
-    for entry in os.listdir(fd):
-      list__left += [(f"{name}/{p}" ,r) for p ,r in tree__delete(fd ,entry)]
+    for entry in sorted(os.listdir(fd)):
+      count__entry ,list__left__entry = tree__delete(fd ,entry)
+      count += count__entry
+      list__left += [(f"{name}/{p}" ,r) for p ,r in list__left__entry]
   finally:
     os.close(fd)
+  if list__left:
+    return count ,list__left        # it holds what could not be deleted
   try:
     os.rmdir(name ,dir_fd=fd__parent)
   except OSError as error:
-    list__left.append((name ,error.strerror))
-  return list__left
+    return count ,[(name ,error.strerror)]
+  return count + 1 ,[]
 
 def stage__delete(dirpa__destination ,name__stage):
   "under the target account: delete the stage, and what replacing put in it"
   fd = os.open(dirpa__destination ,os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
   try:
-    return [list(x) for x in tree__delete(fd ,name__stage)]
+    return [list(x) for x in tree__delete(fd ,name__stage)[1]]
   finally:
     os.close(fd)
+
+
+# --------------------------------------------------------------------------------
+# deleting items of an account
+
+def delete__problem(fpa__item ,dirpa__home ,list__mount_point):
+  """
+  Why an item is not deleted, or None. An item that is the account's home, or
+  holds it, is refused, and so is one that is a mount point, or holds one:
+  what is mounted there is another file system, or another account's home.
+  """
+  if not os.path.lexists(fpa__item):
+    return "not there"
+  real = posixpath.join(os.path.realpath(posixpath.dirname(fpa__item)) ,posixpath.basename(fpa__item))
+  home = os.path.realpath(dirpa__home)
+  if home == real or home.startswith(real + "/"):
+    return "it is the account's home" if home == real else "the account's home is in it"
+  if os.path.islink(real):
+    return None                     # the link is deleted, not what it leads to
+  for mount_point in list__mount_point:
+    if mount_point == real:
+      return "a file system is mounted on it"
+    if mount_point.startswith(real + "/"):
+      return f"a file system is mounted in it, at {mount_point}"
+  return None
+
+def item__delete(list__fpa__item ,dirpa__home):
+  """
+  Under the account: delete each item and everything below it, for good,
+  following no link. Every item is checked first, and nothing is deleted when
+  one is refused. Returns a dictionary: list__problem (path ,why), and when
+  it is empty, list__deleted (path ,the number of entries deleted ,whether
+  all of it is gone) and list__left (path ,reason).
+  """
+  list__mount_point = Kernel.list__mount_point()
+  result = {"list__problem": [] ,"list__deleted": [] ,"list__left": []}
+  for fpa in list__fpa__item:
+    problem = delete__problem(fpa ,dirpa__home ,list__mount_point)
+    if problem:
+      result["list__problem"].append([fpa ,problem])
+  if result["list__problem"]:
+    return result
+  for fpa in list__fpa__item:
+    dirpa ,name = posixpath.split(fpa)
+    try:
+      fd = os.open(dirpa ,os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError as error:
+      result["list__left"].append([fpa ,error.strerror]); continue
+    try:
+      count ,list__left = tree__delete(fd ,name)
+    finally:
+      os.close(fd)
+    result["list__deleted"].append([fpa ,count ,not list__left])
+    result["list__left"] += [[posixpath.join(dirpa ,path) ,reason] for path ,reason in list__left]
+  return result

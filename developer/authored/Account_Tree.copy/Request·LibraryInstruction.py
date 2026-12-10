@@ -293,6 +293,15 @@ class LibraryInstruction:
     self.group__check(owner ,list__file_path ,"unsharing")
     self.group__change(owner ,list__file_path ,"group__close" ,"unshared" ,"unsharing")
 
+  def file_delete(self ,account_name ,list__file_path):
+    log = LogInterpreter(self._log)
+    try:
+      is__done = Transfer.delete(account_name ,list__file_path ,log)
+    except Transfer.TransferError as error:
+      raise RequestError(f"deleting items of {account_name}: {error}")
+    if not is__done:
+      raise log.failure(f"deleting items of {account_name}")
+
   def group__check(self ,owner ,list__file_path ,verb):
     "RequestError, with nothing changed, when an item is outside the home, reached through a link, a link, or not there"
     list__dirpa = [Transfer.path__absolute(owner ,path) for path in list__file_path]

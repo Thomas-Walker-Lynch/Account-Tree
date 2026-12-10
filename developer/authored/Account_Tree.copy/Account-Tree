@@ -191,6 +191,13 @@ Usage: Account-Tree <command> [argument ...]
   file unshare <account>:<path> ...
                        take every group permission from each item and all below
                        it; the shares stay
+  file delete <account>:<path> ... [confirmed]
+                       delete each item, and everything below it, for good,
+                       under its account. A link is deleted, not what it
+                       leads to. Refused, with nothing deleted, when an item is
+                       the account's home or holds it, or a file system is
+                       mounted on it or below it. Without confirmed, you are
+                       asked to type delete
 
 <account>:<path> names a file of an account: the path is from the account's
 home unless it begins with /, and <account>: alone names the home. Account
@@ -353,6 +360,27 @@ def is__confirmed(name ,rest ,what):
   except EOFError:
     answer = ""
   if answer.strip() != name:
+    print("Not confirmed; nothing was done." ,file=sys.stderr)
+    return False
+  return True
+
+def is__delete_confirmed(name ,list__path ,rest):
+  "whether the person confirms deleting list__path of the account name: the word confirmed given, or delete typed"
+  if rest == ["confirmed"]:
+    return True
+  if rest:
+    print(f"Error: after the items only the word confirmed is taken, not {' '.join(rest)!r}." ,file=sys.stderr)
+    return False
+  if not sys.stdin.isatty():
+    print("Error: deleting cannot be confirmed with no terminal; give the word confirmed." ,file=sys.stderr)
+    return False
+  for path in list__path:
+    print(f"  {name}:{path}")
+  try:
+    answer = input("Delete these, with everything in each directory, for good? Type delete to confirm: ")
+  except EOFError:
+    answer = ""
+  if answer.strip() != "delete":
     print("Not confirmed; nothing was done." ,file=sys.stderr)
     return False
   return True
@@ -749,12 +777,12 @@ def entry__print(listing):
 
 def command__file(rest):
   import Request·Composer as composer
-  if not rest or rest[0] not in ("list" ,"copy" ,"move" ,"open" ,"share" ,"unshare"):
-    print("Error: file is given list, copy, move, open, share or unshare." ,file=sys.stderr)
+  if not rest or rest[0] not in ("list" ,"copy" ,"move" ,"open" ,"share" ,"unshare" ,"delete"):
+    print("Error: file is given list, copy, move, open, share, unshare or delete." ,file=sys.stderr)
     return 1
   word ,rest = rest[0] ,rest[1:]
   try:
-    if word in ("share" ,"unshare"):
+    if word in ("share" ,"unshare" ,"delete"):
       list__named = [file_argument(a) for a in rest if ":" in a]
       if None in list__named: return 1
       list__word = [a for a in rest if ":" not in a]
@@ -770,6 +798,10 @@ def command__file(rest):
         if list__word:
           print("Error: file unshare is given items only, each <account>:<path>." ,file=sys.stderr); return 1
         report(composer.file_unshare(owner.pop() ,list__path)); return 0
+      if word == "delete":
+        name = owner.pop()
+        if not is__delete_confirmed(name ,list__path ,list__word): return 1
+        report(composer.file_delete(name ,list__path)); return 0
       if not list__word:
         print("Error: file share is given the accounts to share with, after the items." ,file=sys.stderr); return 1
       list__member = [account_name(a) for a in list__word]
