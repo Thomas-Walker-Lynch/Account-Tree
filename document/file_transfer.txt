@@ -1,0 +1,19 @@
+child account deallocate did not work
+
+
+=> it is not possible for the transfer program to distinguish between, 1) a destination file access that was intended for the pre-write file and is late 2) a destination file access that was intended for the destination file and is early.
+
+=> if a source file open request comes after the copy, perhaps opened by name, it is too late to cancel the copy. Yet if we use notifiers, and one comes during the copy we cancel the copy. It is an arbitrary distinction.
+
+=> if a file is moved to a stage as part of a putative transactional file transfer, a process might do something at its original position causing to not be possible to move it back. Consequently the staging technique alone can not be a transactional file transfer technique.
+
+A file transfer is given a unique ID on the Access-Tree system database.
+
+All files involved in a file transfer are recorded in tables both the system and storage device database.
+
+Each involved file is given an fanotify mark that causes any new open() operations to queue.
+
+
+All files involvved in a file trans
+
+All the files involved in a file transfer are given a blocking notify that queues open() requests by using fa notify.
