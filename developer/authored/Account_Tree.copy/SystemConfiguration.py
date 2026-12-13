@@ -196,7 +196,7 @@ def user_unit__start(log ,preview):
     machine = f"--machine={name}@"
     if not run_logged(log ,preview ,name ,["systemctl" ,"--user" ,machine ,"daemon-reload"] ,timeout=30): continue
     if run_logged(log ,preview ,name ,["systemctl" ,"--user" ,machine ,"start" ,UNIT__ROUTER] ,timeout=30):
-      log.line("started" ,f"{UNIT__ROUTER} of {name}" ,"in its user manager running now")
+      log.line("would start" if preview else "started" ,f"{UNIT__ROUTER} of {name}" ,"in its user manager running now")
 
 def rule_text(system_db):
   line = [MARK ,"" ,
