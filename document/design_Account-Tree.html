@@ -37,7 +37,7 @@
       </p>
 
       <p>
-        <RT·code>document/doc_2.html</RT·code> gives the reasoning behind the flat home directories. It was written in the earlier terms described below, and it also proposed views, idmapped mounts through which a parent account sees its child accounts' files as its own. This design has set views aside, for the reasons given under Transfer.
+        <RT·code>document/doc_2.html</RT·code> gives the reasoning behind the flat home directories. It was written in the earlier terms described below, and it also proposed views, idmapped mounts through which a parent account sees its child accounts' files as its own. This design has set views aside, for the reasons given under View set aside, in Transfer hazard remediation, which also says how the Account-Tree file system is to bring them back.
       </p>
 
       <h1>Ontology</h1>
@@ -76,7 +76,7 @@
       </p>
 
       <p>
-        A parent account reaches a child account's files through a transfer, in which each file is read by a process under the account that owns it and written by a process under the account that is to own it. Transfer is described below.
+        A parent account reaches a child account's files through a transfer, in which each file is read by a process under the account that owns it and written by a process under the account that is to own it. Transfer is described under Transfer issues and Transfer hazard remediation.
       </p>
 
       <p>
@@ -101,6 +101,7 @@
         <li><RT·term>current account</RT·term>: the account a program runs under. A program started in a session that <RT·code>enter</RT·code> began runs under the entered account, which is then its current account.</li>
         <li><RT·term>share</RT·term>: the membership of one account in the own group of another, through which the first reaches what the second gives its group. Shares are kept in the storage database.</li>
         <li><RT·term>transfer</RT·term>: a list, copy or move of files between two accounts, made by a reader under the source account and a writer under the target account.</li>
+        <li><RT·term>Account-Tree file system</RT·term>: the file system, served through FUSE by Account-Tree's server, through which every home is to be reached, with the atomic group transfer as one of its operations. Not yet built; see Transfer hazard remediation.</li>
         <li><RT·term>bus</RT·term>: a summing node in a login account's sound, with a gather end and a broadcast end, to which accounts holding permits connect their programs; see <RT·code>design_audio.html</RT·code>.</li>
         <li><RT·term>grant</RT·term>: a login account's grant of sound, which the system issues and revokes; see <RT·code>design_audio.html</RT·code>.</li>
         <li><RT·term>permit</RT·term>: an account's permit for one end of one bus, or one device, which an account above it issues and revokes; see <RT·code>design_audio.html</RT·code>.</li>
@@ -559,7 +560,7 @@
       <ul>
         <li><RT·code>enter</RT·code>(account_name, display, terminal_type, &gt;session): start a login session of an account below the requesting account, on a new terminal. display names the requesting account's display: <RT·code>DISPLAY</RT·code>, the Wayland socket's absolute path and the X authority file's absolute path, each empty where there is none. terminal_type is the <RT·code>TERM</RT·code> the session is given. Result: session, holding the terminal's master side, a descriptor. Described under Login and entering.</li>
         <li><RT·code>window_open</RT·code>(account_name, display): start the resource window of an account below the requesting account, running under it, as a session of it with no terminal, on the requesting account's display, which is given as <RT·code>enter</RT·code> gives it. The session runs the account's login shell, so the window finds the programs and the Python a shell of the account would, and the shell runs <RT·code>Account-Tree window .</RT·code>. What the window writes goes to the journal under the unit's name, which the result reports.</li>
-        <li><RT·code>file_list</RT·code>(account_name, file_path, &gt;file_listing), <RT·code>file_copy</RT·code>(account_name, list__file_path, account_name, file_path, file_option) and <RT·code>file_open</RT·code>(account_name, file_path, display): see Transfer.</li>
+        <li><RT·code>file_list</RT·code>(account_name, file_path, &gt;file_listing), <RT·code>file_copy</RT·code>(account_name, list__file_path, account_name, file_path, file_option) and <RT·code>file_open</RT·code>(account_name, file_path, display): see Transfer issues and Transfer hazard remediation.</li>
         <li><RT·code>file_share</RT·code>(account_name, list__file_path, list__account_name) and <RT·code>file_unshare</RT·code>(account_name, list__file_path): see Sharing chosen items.</li>
         <li><RT·code>file_delete</RT·code>(account_name, list__file_path): delete files of an account, under it; see Deleting files.</li>
         <li><RT·code>make_child_account</RT·code>(account_name, &gt;made): make account_name, whose parent, the name before its last middle dot, is the requesting account or an account below it, active, and not the system account of a branch, on the parent's storage. Steps: a database uid, never given before, and the account row in the storage database; a system uid, never given before, and the row in the system map; the system account; the home in <RT·code>account-data</RT·code>, owned by the database uid, mode 0700, with its workspace; the mount of it at <RT·code>/home/&lt;name&gt;</RT·code>. Result: made, the account's name, database uid and system uid.</li>
@@ -688,6 +689,10 @@
 
       <p>
         The request interpreter, and the administrator's, make the mount with the kernel's own calls, not by running <RT·code>mount</RT·code>. <RT·code>open_tree</RT·code> clones the source as a mount not yet attached anywhere; <RT·code>mount_setattr</RT·code> gives it <RT·code>nosuid</RT·code>, <RT·code>nodev</RT·code> and the idmap; <RT·code>move_mount</RT·code> places it. The kernel is given the idmap as a user namespace: a child process is made in a new user namespace, its uid and gid maps are written, and the namespace is handed to <RT·code>mount_setattr</RT·code>. A map line reads <RT·code>&lt;id inside&gt; &lt;id outside&gt; &lt;count&gt;</RT·code>; for an idmapped mount the kernel takes the uid on disk, the database uid, as the id inside, and the id outside, the system uid, as the uid seen through the mount.
+      </p>
+
+      <p>
+        The idmapped mounts are to be replaced by the Account-Tree file system, which presents owners itself, so that a transfer can hold every operation on the homes it touches; see Transfer hazard remediation. Until it is built, this section describes the code.
       </p>
 
       <h2>Attaching storage</h2>
@@ -825,75 +830,215 @@
         Giving a directory search lets members reach whatever in it already has group permission, and a file made under the usual umask, 022, is readable by its group. So when <RT·code>group__open</RT·code> gives a directory search for the first time, the report names each entry of it, other than the way to the item, that already has a group permission. An account that shares keeps its other files from the group with a umask of 027 or 077, or by unsharing them.
       </p>
 
-      <h1>Transfer</h1>
+      <h1>Transfer issues</h1>
 
       <p>
-        An account administers the accounts below it, so it copies and moves files between itself and them, and between them: a transfer, the request <RT·code>file_copy</RT·code>, in <RT·code>Transfer.py</RT·code>. Each side works under its own account. The files are read under the source account and made under the target account, which owns them as it makes them, so ownership changes from source to target with no <RT·code>chown</RT·code>; root holds the two processes together and writes no file. A transfer can therefore do nothing that processes under the two accounts could not do themselves.</p>
+        A person can administer the account that he has entered, and the progeny of that account, through the command <RT·code>Account-Tree</RT·code>, typically located under <RT·code>/usr/local/lib/Account-Tree</RT·code>. One of the account administration tasks is that of copying and moving files either individually or as a group. When files are transferred between accounts each file is read under the source account and written under the target account. Hence ownership changes occur automatically as part of the transfer. Authority for orchestrating these actions comes from Man-In-Grey: the command composes a request, and the request gate decides it.</p>
 
-      <h2>Interaccount file group transfer hazard</h2>
+      <h2>Naive transfer hazard list</h2>
 
-      <p>If a group of files were to be transferred naively between accounts, or in cases even within an account, using <RT·code>cp</RT·code> and <RT·code>mv</RT·code> in an ad hoc manner, these are the problems that would arise. Say that the between accounts transfer is done with root's rights with <RT·code>cp</RT·code> and <RT·code>mv</RT·code> followed by <RT·code>chown</RT·code>, while the programs of every account go on running. The source and destination might, or might not be, on the same file system.
-
-      <h3>General hazard list</h3>
-      <h3>Unique to same file system</h3>
-      <p>When on the same file system, source files to be moved can be directly moved.</p>
-      <h3>Across file system</h3>
-      <p>On separate file systems, the source file is first copied, then the original is removed. The <RT·code>mv</RT·code> command does this automatically.</p>
-
+      <p>
+        Suppose that the constraint noted above is followed: each file is read under the source account and written under the target account. Suppose also that <RT·code>cp</RT·code> and <RT·code>mv</RT·code> are modified only as far as the constraint requires, and are otherwise unchanged.
+      </p>
 
       <p><em>Race conditions</em></p>
 
       <ol start="1">
-        <li>A process is partway through writing a file, by write calls or through a shared memory map, when the file is read, so the copy holds a version of the file that never existed whole.</li>
-        <li>A process finds a file by name, the transfer moves or replaces it, and then the process opens it. Either the open fails, or the process gets whatever is now at that name. The second is the harmful case.</li>
-        <li>A move between file systems is a copy and then a delete. A process writes to a source file after it was copied and before it is deleted, and the write is lost.</li>
-        <li>A process holds a source file open across a move between file systems, and goes on writing to a file that has been deleted.</li>
-        <li>A process holds a destination file open when it is replaced, and goes on writing to the old one, and its writes are lost.</li>
-        <li>A process saves its work to a destination entry after the transfer has decided what to do with that entry and before it is replaced. The newer work is overwritten, which matters most when only an older file was to be replaced.</li>
-        <li>Entries are made, deleted or renamed in a source directory while it is being copied. The listing and the contents then disagree; an entry made after the listing is left out of the copy, and in a move is deleted with its directory.</li>
-        <li>A process has its working directory, or an open directory, in a moved tree. It goes on making files there, which end up deleted or left behind.</li>
-        <li>A program keeps a document in memory, as an editor does, and saves it to the old path after a move. It then makes a new file at the source, or overwrites the moved one.</li>
-        <li>A name is looked at, and another file is renamed onto it before the transfer acts, as an editor does when it saves. The transfer then deletes or replaces the wrong file.</li>
-        <li>A part of a path is replaced by a symbolic link while the transfer works, which leads the transfer's writes, deletes or changes of owner outside the tree it is working on.</li>
+        <li>A process is partway through writing a file, by write calls or through a shared memory map, when <RT·code>cp</RT·code> reads it, so the copy holds a version of the file that never existed whole.</li>
+        <li>When the move of a file consists of first making a copy then deleting the original, there is a short period of time during the copy when a process could write the source file in an area already copied, then the source file is deleted and the new writes are lost. This type of move occurs, for example, when a file is moved between file systems.</li>
+        <li>A program keeps a document in memory, as an editor does, and saves it to the old path after the file was moved elsewhere. Then there are two copies of the file, and those two copies are probably different. So the file does not actually <RT·code>mv</RT·code>.</li>
+        <li>A process at the destination writes a file shortly before the file transfer clobbers it. The writes are lost, i.e. never read by another process.</li>
+        <li>A file transfer clobbers a destination file, then finds itself competing with an attached process for writing the file.</li>
+        <li>A name, or a part of a path, changes between the moment the transfer looks at it and the moment it acts: another file is renamed onto the name, as an editor does when it saves, or a symbolic link is put in place of a directory. The transfer then reads, writes or deletes the wrong file. The reader, the writer and the delete each act within their own account's rights, so the change misdirects them without lending them rights, though through a share the wrong file can be another account's. A privileged step, such as the change of owner in a move by rename, acts with rights neither side has, and gives away whatever file the name leads to when it acts; <RT·code>chown</RT·code> given a link changes the file the link leads to.</li>
+        <li>A process opens a file by name while the transfer moves or replaces it, and gets the old entry, the new one, or nothing. Nothing tells the transfer whether the process came early or late.</li>
       </ol>
 
       <p><em>Data set coherence</em></p>
 
-      <ol start="12">
-        <li>Each file is read at a different moment, so the copy of a tree is the tree at no one moment.</li>
-        <li>A program keeps one state in several files and has updated some of them, as between two saves, so the copy holds part old and part new.</li>
-        <li>A reader of a group of moved files has opened some of them, and finds the rest gone.</li>
-        <li>A reader of a group of destination files reads while they are being replaced, and sees some old and some new.</li>
-        <li>A process opens one of the new destination files before the rest of the group is in place.</li>
+      <ol start="8">
+        <li>Files are being added, removed, or renamed from a group, while the group is being transferred iteratively. The work being done on the group, and the transfer iterations on that same group can alias, resulting in the group at the destination being different from any source configuration. As examples, a program keeping one state in an SQLite database and its <RT·code>-wal</RT·code> file, a git repository or a browser profile has updated some of the files, so the copy holds part old and part new. Between two saves the program has none of the files open, and nothing on the system shows it.</li>
+        <li>A reader of the group sees part of it. At the source, it has opened some of the moved files and finds the rest gone. At the destination, it reads while the files are being replaced and sees some old and some new, or opens a new file before the rest of its group is in place. A synchronizer or an indexer watching the destination acts on the partial group, and a synchronizer carries it off the machine.</li>
       </ol>
 
-      <p><em>Permissions</em></p>
+      <p><em>Links</em></p>
 
-      <ol start="17">
-        <li>Moving files between accounts needs root's rights, and run with them, the transfer reads what the source account could not read, such as a file reached through a symbolic link that leads outside the account, and writes where the destination account could not write.</li>
-        <li>Files copied by root are owned by root, or keep the source account's owner, until they are given the destination account's; meanwhile they are another account's files inside the destination's home.</li>
-        <li>A file that a process has open changes owner. The process keeps its descriptor, so a process of one account goes on reading or writing a file that now belongs to another.</li>
-        <li>A file has a hard link outside the moved set. Changing its owner or mode then also changes the file reached through the other link, possibly in another account.</li>
-        <li>Setuid or setgid bits, device nodes, or a socket carried into another account give that account a power it did not have.</li>
-        <li>A file that replaces another carries its own permission bits, so who can read the entry at the destination changes: a file opened to a group by a share is closed to it, or a private one is opened.</li>
-        <li>Mode, times, extended attributes or access control lists are lost or changed, so the file at the destination is not the file at the source; an access control list naming a uid of the source's system means another account at the destination.</li>
+      <ol start="10">
+        <li>A symbolic link in the group is carried as its text, so at the destination its text is read from another place and under another account. A relative link leads to whatever is at the same relative path in the target's tree, or to nothing; a group gathered from several directories is placed in one directory, so a relative link between its items, or to a file left behind, no longer leads where it did. An absolute link leads back into the source account's home, which the target cannot read, or into a home it can read through a share.</li>
+        <li>Whether a link is carried as a link or as the file it leads to depends on how it was reached: <RT·code>cp</RT·code> follows a link named as an item of the group, and keeps as a link one found inside a directory of the group, unless told otherwise. Two links of one group are then treated two ways.</li>
+        <li>A link that is followed leads the reader out of the group, to anything the source account can read: files the person did not choose, a file of another account opened to the source by a share, or a special file (issue 18). A link to a directory above it makes the walk endless. An account that can write in the source tree, as a share with group write permission lets it, plants such a link to make use of this. When a parent copies to a child, the parent is the source, so a planted link can carry the parent's files, its keys among them, into a child account kept apart because it is trusted less.</li>
+        <li>The writer takes the name and the kind of each entry from the reader. A source account that is not trusted, as an Internet-facing child account a parent copies from, can send a name holding <RT·code>..</RT·code> or beginning with <RT·code>/</RT·code>, and the writer, under the target account, places the file wherever the target can write, over its <RT·code>.bashrc</RT·code> for instance. It can send a link followed by a file under the link's name, so the writer follows the link it has itself made and writes through it, into the target's <RT·code>.ssh</RT·code> for instance. It can send a hard link naming a file of the target, so the writer links that file into the destination and then writes into it. Archivers guard against some of these by default, each in its own way; a writer made for the transfer has to guard against all of them.</li>
+        <li>A file of the group has a hard link outside the group. A copy makes a separate file, so a later change to one is not seen at the other. A move by copy and delete removes only the name in the group, and the file stays at the other name: what the person moved out of the source account is still in it. A move by rename and change of owner gives the file at the other name to the target as well; where a share gives the source account write permission on a file of the sharing account, the source account can link that file into the group and have the move give it to the target.</li>
+        <li>A destination file to be replaced has another hard link in the target's tree. Written over in place, the file changes at both names; replaced by a rename, only this name changes and the other keeps the old contents. Which happens depends on how the writer replaces a file, and the person cannot tell.</li>
+      </ol>
+
+      <p><em>Names, mounts and special files</em></p>
+
+      <ol start="16">
+        <li>File names come from the accounts. A name beginning with <RT·code>-</RT·code> is read by <RT·code>cp</RT·code>, <RT·code>mv</RT·code>, <RT·code>rm</RT·code> or <RT·code>tar</RT·code> as an option, and one holding a space or a newline breaks a script that passes names through the shell. A crafted name chooses what the reader, the writer or the delete does, with that side's rights.</li>
+        <li>The group holds a mount point. The reader crosses into the other file system, and a move deletes, or tries to delete, what is mounted there. A FUSE file system run by the source account can refuse the reads, stall one, give endless content, or answer differently at each read, so the source account decides how long the transfer runs and what it carries.</li>
+        <li>The group holds a special file. A named pipe or a device given to the reader never ends, as <RT·code>/dev/zero</RT·code>, or never answers. The writer, which has no right to make a device node, fails on one partway through the group; a socket or named pipe it makes is a new one with nothing behind it, on which a program at the destination waits. A socket or named pipe moved by rename, with a process of the source account still on it, is a channel between the two accounts.</li>
+      </ol>
+
+      <p><em>Ownership and permission</em></p>
+
+      <ol start="19">
+        <li>A given process is attached to a source file, the source file is moved to a new owner at the destination, then the given process has access to file in violation to its ownership permissions. This hazard exists for within file system transfers. Moves between file systems are emulated with copy and delete of the original.</li>
+        <li>A move by rename passes through a stage both sides can reach, where a privileged step changes the owner. Between the rename into the stage and the change of owner, the file is the source account's, in a directory other accounts can also write. Interrupted there, it stays, in neither side's tree.</li>
+        <li>The group of a file at the destination is not the one the person meant. A copy makes the file in the target account's own group, or in that of a setgid directory it lands in, and the group the file had at the source, which said whom it was shared with, is not carried. A move by rename, with <RT·code>chown</RT·code> given the target account alone, leaves the file in the source account's group, so every account that shares the source's group keeps group access to it; a setgid directory moved so goes on placing new files in the source's group.</li>
+        <li>Permission bits are decided for a place, and the transfer carries them to another. A placed entry either keeps the bits it had at the source, set for who could reach it there, or takes them from the writer's umask, which loses the executable bits and every difference the source kept between its files; kept bits, in a directory the target shares, open the file to accounts the source never chose. An entry that replaces another changes who can reach the entry at the destination: a file opened to a group by a share is closed to it, or a private one is opened.</li>
+        <li>Setuid and setgid bits. A setuid file moved by rename runs with the source account's uid until the change of owner clears the bit; the change also clears the setgid bit and the file capabilities, so a program that needed them stops working at the destination. A copy that keeps the bits marks a file the target account owns, so a program carried from the source runs with the target's uid for every account that can execute it, which through a share includes accounts other than the target.</li>
+        <li>Some of what a source file carries the writer cannot set: an owner other than the target, the immutable and append-only attributes, file capabilities and the other extended attributes of the trusted and security namespaces, and an access control list naming another account. These are dropped without notice, so the file at the destination is not the file at the source. Holes in sparse files, and hard links between names in the group, are lost unless the reader and writer keep track of them across the whole group, which a group gathered from several directories and copied a directory at a time defeats; times are kept only when the writer sets them.</li>
+      </ol>
+
+      <p><em>The group, and the person</em></p>
+
+      <ol start="25">
+        <li>There is no policy for a name the destination already has. <RT·code>cp -r</RT·code> into an existing directory merges into it silently, overwriting files of the same name; two items of the group with one name, as from two directories, overwrite each other; and whether the destination exists decides whether an item lands at the name or inside it, which can change between the check and the act.</li>
+        <li>An item is named twice, directly and inside a directory of the group. It is copied twice, or in a move is gone when its second turn comes.</li>
+        <li>Whether a file is newer, as <RT·code>cp -u</RT·code> judges it, is read from its modification time, which its owner can set to anything, and which machines with different clocks write differently.</li>
+        <li>The transfer stops partway: for a name already taken, an immutable file, an item the source account cannot read, or a destination out of space or quota. The group is left part transferred. In a move, a delete refused for a directory the source account cannot write, as another account's directory reached through a share, leaves a copy where a move was asked for.</li>
+        <li>Nothing is shown before, and nothing is kept after: what <RT·code>cp</RT·code> or <RT·code>mv</RT·code> replaces is gone, and where each item of a group came from is not kept, so a mistaken transfer cannot be undone, and a moved group cannot be put back by moving it back.</li>
       </ol>
 
       <p><em>Interruption</em></p>
 
-      <ol start="24">
-        <li>A power cut, a crash or a pulled drive partway through leaves files on neither side, or on both.</li>
-        <li>The source is deleted before the copy is on the storage, and a power cut then loses it.</li>
-        <li>The destination runs out of space or quota halfway.</li>
-        <li>A file partly copied at the destination looks like a whole one.</li>
-        <li>After an interruption, a file is left on both sides, and the two copies are then changed separately.</li>
-        <li>Another transfer, or an operation on an account or a storage, such as deleting the account or unplugging the storage, acts on the same files at the same time.</li>
+      <ol start="30">
+        <li>A power cut, a crash or a pulled drive partway through leaves files on neither side, or on both, and two copies left are then changed separately.</li>
+        <li>The source is deleted before the copy is safely in place: before it is on the storage, so a power cut then loses it, or after the writer failed, when a move judges success by the reader's status alone.</li>
+        <li>A file partly copied at the destination looks like a whole one. The writer writes under the final name, so over an existing file the old contents are gone before the new are whole; and a writer whose reader ended sees the end of its input, and cannot tell it from the end of the file it was writing.</li>
+        <li>Nothing records what the transfer was doing. A stop partway is reported as a message, and after it no one can tell what was done, what was not, and which copy is the original.</li>
+        <li>Another transfer, or an operation on an account or a storage, such as deleting the account, unplugging the storage or pulling its key, acts on the same files at the same time.</li>
+      </ol>
+
+      <h2>Idmapped mount limitation</h2>
+
+      <p>
+        Each home is mounted at <RT·code>/home/&lt;system account&gt;</RT·code> through an idmapped mount, given under Idmapped mount, so that a storage can be plugged into any system. These are limits on what a transfer can do there, not hazards; any design of transfer works within them.
+      </p>
+
+      <ol start="1">
+        <li>A home's idmap maps its own account's uid and gid alone. A process whose fsuid is not mapped there, root's or another account's, cannot make a file through <RT·code>/home/&lt;name&gt;</RT·code>: the kernel refuses with <RT·code>EOVERFLOW</RT·code>. <RT·code>chown</RT·code> through the mount can give a file only that account's uid and gid, and a file there with an owner or group that is not mapped shows as the overflow uid, 65534. So files are made at the target by a process under the target account, or beneath the mounts.</li>
+        <li>An access control list in a home can name only the home's own uid, so a file cannot be opened to one other account alone; shares use the group bits, as given under Share.</li>
+        <li>The homes are separate mounts, and <RT·code>rename</RT·code> does not cross mount points, even within one file system: it fails with <RT·code>EXDEV</RT·code>. A move between two homes on one storage is therefore a copy and a delete, as one between two storages is, unless it is made beneath the mounts.</li>
+        <li>Beneath the mounts, in <RT·code>account-data</RT·code>, files carry database uids. <RT·code>chown</RT·code> given an account name looks it up in <RT·code>/etc/passwd</RT·code> and writes the system uid, which there is the wrong number: through the idmap it names another account, or none, on this system and on every other the storage is plugged into.</li>
+        <li>The homes are mounted <RT·code>nosuid</RT·code> and <RT·code>nodev</RT·code>. A setuid file or a device node in a home gives nothing through <RT·code>/home/&lt;name&gt;</RT·code>, so the setuid case of issue 23 and the device case of issue 18 have no effect there, and a program in a home that needs its setuid bit does not get it.</li>
+      </ol>
+
+      <h1>Transfer hazard remediation</h1>
+
+      <p>
+        The issues of the previous chapter are met by making a transfer appear to happen at one instant. Every operation that would touch the group is held while the transfer checks the group and does its work. If the check finds a process attached to a file of the group, the transfer fails, and since nothing was refused, no process can tell that it was attempted. Otherwise the transfer completes, and each held operation then acts on the result, as though it had come after the transfer. This chapter records the means that were examined, why each fell short, the decision made on 2026-12-14, and the design that follows from it.
+      </p>
+
+      <h2>Requirement</h2>
+
+      <ol>
+        <li>Hold, not refuse. An operation that would touch the group, by any process of any account, waits while the transfer decides and works. An operation refused shows the attempt, so a transfer that then failed could not be as though it had not been attempted.</li>
+        <li>Refuse when attached. A transfer fails when any process holds a file of the group open, or is otherwise attached to it. The transfer does not end processes: the account doing the transfer has authority over its own tree, not over every process that touches the files.</li>
+        <li>Bounded by Account-Tree. No account can make a hold last as long as it likes, and a hold is released when the transfer dies.</li>
+        <li>The login account can be a party. A transfer between Thomas and a child account does not stop Thomas's desktop.</li>
+        <li>Each side's rights. Files are read with the source account's rights and written with the target account's, as the chapter before assumes.</li>
+      </ol>
+
+      <h2>Means examined</h2>
+
+      <p>
+        In the order they were examined:
+      </p>
+
+      <ol>
+        <li><em>Freezing the accounts' processes.</em> The first implementation, <RT·code>Transfer·Quiet.py</RT·code>, freezes the cgroups of the two accounts, finds the processes attached to the group, ends them, transfers, and thaws. While the two accounts are frozen nothing of theirs changes, and a scan of their descriptors is stable. It fell short four ways. Ending processes was dropped for refusing the transfer. Outsiders, accounts that are not frozen and reach the files through a share, are outside the freeze, and one of them can hand a descriptor to another while the scan runs. An account can hold the freeze: a FUSE file system it runs in its own home, frozen with it, never answers the transfer's read, and a process partway through a request to such a file system keeps the freeze from completing; and a freeze outlives its controller, so a transfer that dies leaves the accounts frozen. That gave any account the power to hang the system. Last, freezing the login account stops the desktop.</li>
+        <li><em>fanotify permission events.</em> A mark on a home mount with <RT·code>FAN_OPEN_PERM</RT·code> holds every new open through the mount, outsiders' included, until the listener answers. It holds opens and nothing else. <RT·code>rename</RT·code>, <RT·code>unlink</RT·code>, <RT·code>link</RT·code>, <RT·code>symlink</RT·code>, <RT·code>mkdir</RT·code>, <RT·code>truncate</RT·code> by path, <RT·code>chmod</RT·code>, <RT·code>chown</RT·code> and <RT·code>setxattr</RT·code> pass, since a change to a directory looks up the path and takes the directory's own lock without opening it. Writes through descriptors already open pass. An open with <RT·code>O_CREAT</RT·code> makes the file before it is checked. A listener that dies allows everything held.</li>
+        <li><em>A read-only home mount.</em> <RT·code>mount_setattr</RT·code> with <RT·code>MOUNT_ATTR_RDONLY</RT·code> is an atomic check for writers through the mount, outsiders included, since it fails with <RT·code>EBUSY</RT·code> while any file is open for writing through it; afterwards every change through the mount fails with <RT·code>EROFS</RT·code>. It refuses rather than holds, so an outsider shown <RT·code>EROFS</RT·code> has seen the attempt. Its unit is the whole account: a writer anywhere in the home fails the transfer, and the login account always has writers.</li>
+        <li><em>Staging by exchange.</em> <RT·code>renameat2</RT·code> with <RT·code>RENAME_EXCHANGE</RT·code> swaps each item with a placeholder in a stage under the Account-Tree directory, in one step, so the item's name is never empty, and rollback is the same exchange again. A placeholder that is a non-empty directory owned by root refuses <RT·code>O_CREAT</RT·code>, <RT·code>mkdir</RT·code>, <RT·code>link</RT·code>, <RT·code>symlink</RT·code>, a rename onto it, and its removal. Rollback loses nothing: whatever is at the name goes to the stage, and <RT·code>RENAME_NOREPLACE</RT·code> puts an item back where the name is empty. This is kept as the technique for rollback, but it is not a hold. A process with a descriptor, a working directory or an open directory in a staged item still acts on it, and a file that loses its last name cannot be named again from a descriptor.</li>
+        <li><em>File leases and LSM programs.</em> A write lease is granted only when no other process has the file open, a check per file, and holds the next opener; renaming or unlinking the name passes. An LSM program can refuse chosen operations, and cannot hold them.</li>
+        <li><em>fsfreeze.</em> The <RT·code>FIFREEZE</RT·code> ioctl holds every write of every kind and lets reads go on, which is the barrier wanted. It belongs to the superblock, the file system itself, and every mount of a file system, the stage mount included, shares one superblock. A transfer then cannot write to the file system it froze, nor delete the source of a move. A writer it holds cannot be killed, and a freeze outlives its controller.</li>
+        <li><em>A btrfs snapshot.</em> A snapshot is made inside a transaction commit, which holds every writer of the file system while it copies one root node; nodes once committed never change, so the snapshot is the file system at one instant, consistent as it would be after a power cut. A serial copy made under that barrier does not smear in time. It is the barrier's product, not a barrier that can be held: no call holds the writers of one subvolume. It gives a clean source, not a held destination nor a safe delete for a move, and it ties the transfer to btrfs, where 5.0 is designed for the least common denominator.</li>
+        <li><em>A file system per account.</em> With each account's home its own file system, as an LVM thin volume, <RT·code>fsfreeze</RT·code> holds one account, and freeze, snapshot, thaw gives an instant source on any file system. It also strengthens the container: no hard link joins two accounts, a failure stays in one account, and each account can have its own key and mount options. The destination still cannot be frozen while it is written, space is managed per account, and data shared between accounts is copied in full.</li>
+      </ol>
+
+      <p>
+        What the examination found: Linux has no call that holds every writer of one mount while another mount of the same file system stays writable for the transfer. A write passes two checks. The mount's, <RT·code>mnt_want_write</RT·code>, is where a read-only mount refuses and where writers are counted. The superblock's, <RT·code>sb_start_write</RT·code>, is where a freeze holds. Holding is only at the superblock, which every mount shares, and refusing is the only thing a mount can do alone. Account-Tree's mount per account was nearly enough; the piece missing is a hold per mount.
+      </p>
+
+      <h2>Two ways to a hold per mount</h2>
+
+      <ol>
+        <li><em>A write freeze per mount, in the kernel.</em> A frozen mount makes writes wait at the three places every write passes, each with the mount at hand: <RT·code>mnt_want_write</RT·code>, for every change to a name or an attribute and every open for writing; <RT·code>file_start_write</RT·code>, for <RT·code>write</RT·code>, <RT·code>fallocate</RT·code>, <RT·code>copy_file_range</RT·code> and <RT·code>splice</RT·code> through descriptors already open; and before a file system's <RT·code>page_mkwrite</RT·code>, for writes through memory maps. All three come before the inode locks are taken, as the waits of <RT·code>fsfreeze</RT·code> do. Freezing waits for writes in flight to drain. The freeze is held by a descriptor and released when the descriptor is closed, so a holder that dies thaws the mount. It is mechanism without policy, which could be offered upstream as an attribute of <RT·code>mount_setattr</RT·code>. Until it is accepted, every machine needs a patched kernel, since a loadable module cannot hook those places.</li>
+        <li><em>Account-Tree's own file system, through FUSE, with the atomic group transfer as one of its operations.</em> Every operation on every home is then a request to Account-Tree's server, and holding one is not answering it yet. A FUSE layer used only as a gasket, to queue at the mount, was considered as a working specification for the kernel freeze and set aside: if that much is written, the kernel freeze is less work.</li>
+      </ol>
+
+      <h2>Decision</h2>
+
+      <p>
+        On 2026-12-14 the second was chosen: an Account-Tree file system, with the atomic group transfer as an operation of the file system. The reasons:
+      </p>
+
+      <ol>
+        <li>It is the first step toward the property file system of 7.0, so the work on it builds toward that.</li>
+        <li>Every open goes through the server and is given a handle, and a memory map keeps its file's handle open, so the server's handle table is an exact record of which files are attached, with no scan of <RT·code>/proc</RT·code> and no race in reading it.</li>
+        <li>The server presents owners as it chooses, so the limitations of the idmapped mounts go away.</li>
+        <li>Views, the means of sharing that were set aside, come back as part of the namespace the server computes, with no mount per view.</li>
+        <li>It runs on any kernel.</li>
+      </ol>
+
+      <p>
+        The costs accepted: every operation on a home makes a trip to user space, and FUSE's passthrough mode cannot be used, since it sends reads and writes on open files around the server and so around the hold; the server is a single point of failure for every home; and it is a far larger program than the kernel freeze. The kernel freeze remains the route should the cost of the server come to weigh more.
+      </p>
+
+      <h2>The Account-Tree file system</h2>
+
+      <p>
+        Decided so far:
+      </p>
+
+      <ol>
+        <li>Every home is a FUSE mount at <RT·code>/home/&lt;system account&gt;</RT·code>, served by Account-Tree's server. The files stay in <RT·code>account-data</RT·code>, behind the root-only directories of the Account-Tree directory, so an account reaches its files only through the server.</li>
+        <li>The server runs under root for now. The <RT·code>Account-Tree</RT·code> account is held off, as the database account was, since a second privileged account would need a second interface to reach it. Each operation runs with the uid of the process that asked, through <RT·code>setfsuid</RT·code>, so the kernel checks each file access against that account's rights; the mount has <RT·code>allow_other</RT·code>, so every account reaches it, and <RT·code>default_permissions</RT·code>, so the kernel checks mode bits before a request reaches the server. What runs with root's rights is the server's own logic: names, links and the transfer.</li>
+        <li>A transfer is a request to the request gate, as now. The guard decides authority from the account tree, and the interpreter asks the server, over a socket only root reaches, for the group transfer. The server holds the requests that touch the group, checks its handle table, and fails, or transfers and then answers the held requests. Man-In-Grey stays the one boundary where privilege changes.</li>
+        <li>Inside the server, a transfer reads with the source account's uid and writes with the target account's.</li>
+        <li>After a transfer the server invalidates the names and attributes the kernel has cached for what it changed, so no held or later operation acts on an old entry from the cache.</li>
+        <li>The login account can be a party to a transfer. Only the requests that touch the group wait.</li>
+        <li>A transfer is atomic to processes by the hold, and to a crash by a journal the server keeps for each transfer, under the transfer's ID in the database; recovery finishes or undoes it. Within the store, the exchange with a placeholder is the means of rollback.</li>
+        <li>Sharing stays as it is, by group membership and group bits. Views served by the file system are the next step, and views by property follow.</li>
+      </ol>
+
+      <p>
+        Open:
+      </p>
+
+      <ol>
+        <li>One server for the system, or one for each storage. A transfer between two storages is atomic only when one server holds both sides; one server for each storage keeps a storage's failure apart, and a transfer between two then needs the servers to agree in two phases.</li>
+        <li>The owner of a file on disk: database uids, as now, or every file owned by one account, with each file's owning account kept in the server's records.</li>
+        <li>Working directories. A working directory holds no handle; the server sees only the kernel's lookup counts, which the kernel's own cache also holds, so it cannot tell which process is in a directory of the group.</li>
+        <li>Restart. If the server dies, every home answers <RT·code>ENOTCONN</RT·code> and every program with an open file there gets errors until it restarts. Nothing on disk is harmed, but nothing is to be bricked, so the server is to be small, restart quickly, and rebuild what it holds from disk.</li>
+        <li>Whether the kernel's writeback cache is used. With it, writes land in the page cache and reach the server later, so the writer does not wait on a hold.</li>
+        <li>The policies for links, issues 10 to 15, and for special files, issue 18.</li>
+        <li>The name of the server program.</li>
+      </ol>
+
+      <h2>How the issues are met</h2>
+
+      <ol>
+        <li>Issues 1, 2, 4, 5, 7, 8 and 9: the server holds every request that touches the group while it checks and transfers. A transfer with a handle open on a file of the group fails; otherwise it completes at one instant, and the held requests act on the result.</li>
+        <li>Issue 3 is outside any transfer's reach: a program that saves from memory to the old path after a move makes a new file there, which the server sees as an ordinary create.</li>
+        <li>Issue 6: the server resolves names in its own store while it holds them, so no name or link changes between its look and its act, and there is no privileged step on a path an account can change.</li>
+        <li>Issues 10 to 12: the server reads the group and follows no link unless the link policy, still open, says so.</li>
+        <li>Issue 13: there is no stream from a reader to a writer for a hostile source to shape; the server copies within its own store.</li>
+        <li>Issues 14, 15 and the hard links of issue 24: the server sees each file's link count. Whether a link leading outside the group refuses the transfer or is reported is open; links within the group are kept.</li>
+        <li>Issue 16: no shell and no <RT·code>cp</RT·code>; a name is data.</li>
+        <li>Issue 17: the server serves its own store alone. A file system an account mounts inside its home is not the server's, and the group never enters it.</li>
+        <li>Issue 18: open, as a policy for special files; the server makes no device node, and a socket or named pipe it carries is a new one.</li>
+        <li>Issues 19 to 24: a transfer with a handle open on a file of the group fails, so issue 19 does not arise. The stage of issue 20 is inside the store and in the journal. The server sets owner and group itself, and the permission bits follow Permission of a replaced entry, below; the homes are mounted <RT·code>nosuid</RT·code>. Since the server writes the store itself, which of a file's attributes a transfer carries is its own choice, and not limited by what an account can set.</li>
+        <li>Issues 25 to 29: the options under Protocol, below. Whether a replaced file is kept for undo is open.</li>
+        <li>Issues 30 to 33: the journal, with recovery by the transfer's ID, and the copy made durable before a source is deleted.</li>
+        <li>Issue 34: transfers, plug, unplug and deallocation are put in order by the server and the lock, <RT·code>/run/Account-Tree/lock</RT·code>.</li>
       </ol>
 
       <h2>Protocol</h2>
 
       <p>
-        The protocol by which a transfer meets these hazards is not settled. It is to be written here, with each hazard and how it is met.
+        How a transfer meets the issues is given above. The options a person chooses remain as follows.
       </p>
 
       <p>
@@ -910,6 +1055,10 @@
 
       <p>
         Views were set aside for transfer. A view makes a child account's files the parent's to every program the parent runs, which undoes the separation the child account exists for; a symbolic link in the child's home is followed with the parent's rights, unless every view is mounted <RT·code>nosymfollow</RT·code>; and the mounts multiply with the tree, each to be set at each session. A reader and a writer under the two accounts need no mount, and the kernel checks each side with that side's own rights.
+      </p>
+
+      <p>
+        Views served by the Account-Tree file system answer the second and third of these: the server decides how a link in a view resolves, and a view is part of the namespace it computes, with nothing mounted per view or per session. The first remains a question of policy, of which views are allowed; the server can make a view read-only, give it to one account rather than a group, and record its use.
       </p>
 
       <h2>Deleting files</h2>
@@ -937,6 +1086,7 @@
         <li><RT·code>Account-Tree_install</RT·code> and <RT·code>Account-Tree_teardown</RT·code>: install and remove the programs, the gate and the modules.</li>
         <li>The request gate, <RT·code>Account_Tree__Gate·Request</RT·code>, built by <RT·code>Account_Tree__Gate.make</RT·code> from Man-In-Grey's gate library, with its guard and interpreter.</li>
         <li><RT·code>home_present</RT·code>: the PAM check, to be written.</li>
+        <li>The server of the Account-Tree file system, its name not yet chosen: to be written; see Transfer hazard remediation.</li>
         <li>The schemas, <RT·code>schema_storage.sql</RT·code> and <RT·code>schema_system.sql</RT·code>. A table added to a schema with <RT·code>CREATE TABLE IF NOT EXISTS</RT·code> is added to a database that lacks it when the database is opened.</li>
       </ul>
 
@@ -994,7 +1144,7 @@
       <h2>Files window</h2>
 
       <p>
-        The files window has two panels, the source on the left and the destination on the right, each showing a directory of an account, chosen among the window account and those below it. Every button between them acts on what is selected in the source: <RT·code>copy</RT·code>, <RT·code>move</RT·code> and <RT·code>share</RT·code> toward the destination, its directory or its account, and <RT·code>open</RT·code>, <RT·code>unshare</RT·code> and <RT·code>delete</RT·code> on the selection alone. <RT·code>swap</RT·code> exchanges the panels, each keeping its account, its directory and what is selected in it, so what was found in the destination becomes the source. One direction leaves one button for each action, and no question of which side an action is for. The actions are described under Transfer, Sharing chosen items and Deleting files.
+        The files window has two panels, the source on the left and the destination on the right, each showing a directory of an account, chosen among the window account and those below it. Every button between them acts on what is selected in the source: <RT·code>copy</RT·code>, <RT·code>move</RT·code> and <RT·code>share</RT·code> toward the destination, its directory or its account, and <RT·code>open</RT·code>, <RT·code>unshare</RT·code> and <RT·code>delete</RT·code> on the selection alone. <RT·code>swap</RT·code> exchanges the panels, each keeping its account, its directory and what is selected in it, so what was found in the destination becomes the source. One direction leaves one button for each action, and no question of which side an action is for. The actions are described under Transfer hazard remediation, Sharing chosen items and Deleting files.
       </p>
 
       <p>
@@ -1050,6 +1200,7 @@
       <ul>
         <li><RT·code>AccountTree.READ_OLD_SEPARATOR</RT·code>, which splits a name on its last <RT·code>_</RT·code> for accounts that still carry the old separator, is removed once none do.</li>
         <li>The handling of the state <RT·code>deprecated</RT·code> stays only as rows from an earlier version need it: attach does not mount such an account, and deallocation and the guard accept it.</li>
+        <li>Transfer: <RT·code>Transfer·Quiet.py</RT·code> still freezes the two accounts and ends the processes attached to the group, the first design, which Transfer hazard remediation sets aside. The transfer code is to be replaced by the Account-Tree file system.</li>
       </ul>
 
       <h2>Not yet built</h2>
@@ -1057,6 +1208,7 @@
       <ul>
         <li>What is left to verify of sound on IdealX; see To verify in <RT·code>design_audio.html</RT·code>.</li>
         <li>A first run of <RT·code>window_open</RT·code> under systemd, on IdealX: in the test system a stand-in for <RT·code>systemd-run</RT·code> started the window, so a session with <RT·code>PAMName=login</RT·code> and no terminal is yet to be seen.</li>
+        <li>The Account-Tree file system and its server, with the atomic group transfer; the homes are idmapped mounts until then.</li>
         <li>Progress of a long transfer in the files window.</li>
         <li>End sessions and rename on a child's row in the window, and the kinds of resource other than a child account and sound.</li>
         <li><RT·code>rename</RT·code>.</li>
@@ -1152,7 +1304,7 @@
       <h2>Property file system</h2>
 
       <p>
-        Both kinds of integration are hard because a file has one place in one tree. A file system organized by properties, or tags, would let a file belong to an old structure and a new one at once, and make a directory a query. Account-Tree's contract with storage is that an account's home is a directory mounted at <RT·code>/home/&lt;system account&gt;</RT·code>, and the mounting is one function in the code. A home provided by a property file system changes that function and nothing else, provided the file system supports idmapped mounts or translates uids itself. At that point the Account-Tree project is expected to fork.
+        Both kinds of integration are hard because a file has one place in one tree. A file system organized by properties, or tags, would let a file belong to an old structure and a new one at once, and make a directory a query. Account-Tree's contract with storage is that an account's home is a directory mounted at <RT·code>/home/&lt;system account&gt;</RT·code>, and the mounting is one function in the code. A home provided by a property file system changes that function and nothing else, provided the file system supports idmapped mounts or translates uids itself. The Account-Tree file system of Transfer hazard remediation is the first step: a file system of Account-Tree's own, translating uids itself, through which every home is served. At that point the Account-Tree project is expected to fork.
       </p>
 
     </RT·article>
