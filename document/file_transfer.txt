@@ -1,4 +1,91 @@
-child account deallocate did not work
+
+
+<h1>Hazard</h1>
+
+<h2>The copy</h2>
+<ol start="1">
+
+  <li>A process is partway through writing a file when it is read, so the copy holds a version of the file that never existed whole.</li>
+
+  <li>A process finds a file by name, the transfer moves or replaces it, and then the process opens it. Either the open fails, or the process gets whatever is now at that name. The second is the harmful case.</li>
+
+  <li>A file that a process has open changes owner. The process keeps its descriptor, so a process of one account goes on reading or writing a file that now belongs to another.</li>
+
+  <li>A program keeps one state in several files and has updated only some of them, so the copy holds part old, part new. If the program has none of them open at that moment, as between two saves, nothing on the system shows it.</li>
+
+  <li>A program writes through a shared memory map. No descriptor shows it as a writer, and the change time moves only on the first write to a clean page, not on every write.</li>
+
+  <li>Entries are made, deleted or renamed in a source directory while it is being copied. The listing and the contents then disagree, and an entry made after the listing is left out of the copy, or deleted with its directory in a move.</li>
+
+</ol>
+
+<h2>Process at the source</h2>
+<ol start="7">
+  <li>A process writes to a moved file after it was copied and before it is deleted, and the write is lost.</li>
+
+  <li>A process holds a moved file open across a move between drives, and goes on writing to a deleted file.</li>
+
+  <li>A reader of a group of moved files has opened some of them, and finds the rest gone.</li>
+
+  <li>A process has its working directory, or an open directory, in a moved tree. It goes on making files there, which end up deleted or left behind.</li>
+
+  <li>A program keeps a document in memory, as an editor does, and saves it to the old path after a move. It then makes a new file at the source, or overwrites the moved one.</li>
+</ol>
+
+<h2>Process at the destination</h2>
+<ol start="12">
+  <li>A process holds a replaced file open and keeps writing to the old one, and its writes are lost.</li>
+  <li>A process reads a group of destination files while they are being replaced, and sees some old and some new.</li>
+  <li>A process saves its work to an entry between the transfer's decision about it and the replacement. That newer work is overwritten, which matters most under <RT·code>merge-update</RT·code>, where the newer file should win.</li>
+  <li>A process opens a new destination file before the rest of the group is in place.</li>
+</ol>
+
+<h2>Name and path, where the transfer runs with root's rights</h2>
+<ol start="16">
+  <li>A name is checked, and another file is renamed onto it before the transfer acts, as an editor does when it saves. The transfer then deletes or replaces the wrong file.</li>
+  <li>A part of a path is replaced by a symbolic link during the transfer, which leads the transfer's writes or deletes outside the tree it is working on.</li>
+  <li>A file has a hard link outside the moved set. Changing its owner or mode then also changes the copy reached through the other link, possibly in another account.</li>
+</ol>
+
+<h2>Metadata and account separation</h2>
+<ol start="19">
+  <li>Setuid or setgid bits, device nodes, or a socket carried into another account give that account a power it did not have.</li>
+  <li>Mode, times, extended attributes or access control lists are lost or changed, so the file at the destination is not the file at the source.</li>
+</ol>
+
+<h2>The transfer's own failure</h2>
+<ol start="21">
+  <li>A power cut, a crash or a pulled drive partway through leaves files on neither side, or on both.</li>
+  <li>The source is deleted before the copy is on the storage, and a power cut then loses it.</li>
+  <li>The destination runs out of space or quota halfway.</li>
+  <li>After an interruption, a file is left on both sides, and the two copies are then changed separately.</li>
+  <li>A transfer resumes from a database record that no longer matches the file system.</li>
+  <li>Stages and partly moved items are left behind, with nothing to say what they are.</li>
+  <li>Another transfer, or an account or storage operation such as deleting an account or unplugging a storage, acts on the same files at the same time.</li>
+</ol>
+
+<h2>Freezing and authority</h2>
+<ol start="28">
+  <li>A frozen process holds something that another process needs, such as a lock on a shared file, a network connection or a FUSE file system. That stalls other programs, or the transfer itself.</li>
+  <li>A freeze lasts long enough for programs to time out or lose their connections.</li>
+  <li>An account is left frozen after the transfer dies, and the person can't tell why.</li>
+  <li>The login account is frozen, which freezes the person's desktop, including the window that would interrupt the transfer.</li>
+  <li>The transfer stops or ends a process the person has no authority over, including one lured into attaching to a file for that purpose.</li>
+  <li>A user freezes processes on a large scale, denying service to others.</li>
+  <li>A process that never lets go of a file makes every transfer of it refused, or makes the transfer wait without end.</li>
+  <li>The person is not told which process stopped the transfer, so cannot act on it.</li>
+</ol>
+
+<h2>Outside the transfer's reach</h2>
+<ol start="36">
+  <li>A process the transfer neither freezes nor has authority over (root's, another person's tree, or the login account's once it is no longer frozen) does any of 1 to 15 while the transfer runs.</li>
+</ol>
+
+<p>
+  Hazards 4, 11 and 36 can't be fully prevented by any transfer. For each, the document is to say how far it is reduced and where the protection stops.
+</p>
+
+
 
 
 => it is not possible for the transfer program to distinguish between, 1) a destination file access that was intended for the pre-write file and is late 2) a destination file access that was intended for the destination file and is early.

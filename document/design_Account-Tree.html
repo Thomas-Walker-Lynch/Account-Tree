@@ -24,7 +24,7 @@
     <RT·article>
       <RT·title
         author="Thomas Walker Lynch"
-        date="2026-12-13"
+        date="2026-12-14"
         title="Account-Tree 5.0 Design">
       </RT·title>
 
@@ -828,22 +828,73 @@
       <h1>Transfer</h1>
 
       <p>
-        An account administers the accounts below it, so it copies and moves files between itself and them, and between them: a transfer, the request <RT·code>file_copy</RT·code>, in <RT·code>Transfer.py</RT·code>. Each side works under its own account. The files are read under the source account and made under the target account, which owns them as it makes them, so ownership changes from source to target with no <RT·code>chown</RT·code>; root holds the two processes together and writes no file. A transfer can therefore do nothing that processes under the two accounts could not do themselves. <RT·code>file_list</RT·code> reads a directory of an account under that account, and <RT·code>file_open</RT·code> opens a file with <RT·code>xdg-open</RT·code> in a session of the file's account, on the asking account's display, as <RT·code>window_open</RT·code> starts a window: an implied <RT·code>enter</RT·code>, with its checks, so a child's file is opened by a program under the child and cannot plant anything in the parent's. Both accounts of a request are the asking account or below it.
-      </p>
+        An account administers the accounts below it, so it copies and moves files between itself and them, and between them: a transfer, the request <RT·code>file_copy</RT·code>, in <RT·code>Transfer.py</RT·code>. Each side works under its own account. The files are read under the source account and made under the target account, which owns them as it makes them, so ownership changes from source to target with no <RT·code>chown</RT·code>; root holds the two processes together and writes no file. A transfer can therefore do nothing that processes under the two accounts could not do themselves.</p>
+
+      <h2>Interaccount file group transfer hazard</h2>
+
+      <p>If a group of files were to be transferred naively between accounts, or in cases even within an account, using <RT·code>cp</RT·code> and <RT·code>mv</RT·code> in an ad hoc manner, these are the problems that would arise. Say that the between accounts transfer is done with root's rights with <RT·code>cp</RT·code> and <RT·code>mv</RT·code> followed by <RT·code>chown</RT·code>, while the programs of every account go on running. The source and destination might, or might not be, on the same file system.
+
+      <h3>General hazard list</h3>
+      <h3>Unique to same file system</h3>
+      <p>When on the same file system, source files to be moved can be directly moved.</p>
+      <h3>Across file system</h3>
+      <p>On separate file systems, the source file is first copied, then the original is removed. The <RT·code>mv</RT·code> command does this automatically.</p>
+
+
+      <p><em>Race conditions</em></p>
+
+      <ol start="1">
+        <li>A process is partway through writing a file, by write calls or through a shared memory map, when the file is read, so the copy holds a version of the file that never existed whole.</li>
+        <li>A process finds a file by name, the transfer moves or replaces it, and then the process opens it. Either the open fails, or the process gets whatever is now at that name. The second is the harmful case.</li>
+        <li>A move between file systems is a copy and then a delete. A process writes to a source file after it was copied and before it is deleted, and the write is lost.</li>
+        <li>A process holds a source file open across a move between file systems, and goes on writing to a file that has been deleted.</li>
+        <li>A process holds a destination file open when it is replaced, and goes on writing to the old one, and its writes are lost.</li>
+        <li>A process saves its work to a destination entry after the transfer has decided what to do with that entry and before it is replaced. The newer work is overwritten, which matters most when only an older file was to be replaced.</li>
+        <li>Entries are made, deleted or renamed in a source directory while it is being copied. The listing and the contents then disagree; an entry made after the listing is left out of the copy, and in a move is deleted with its directory.</li>
+        <li>A process has its working directory, or an open directory, in a moved tree. It goes on making files there, which end up deleted or left behind.</li>
+        <li>A program keeps a document in memory, as an editor does, and saves it to the old path after a move. It then makes a new file at the source, or overwrites the moved one.</li>
+        <li>A name is looked at, and another file is renamed onto it before the transfer acts, as an editor does when it saves. The transfer then deletes or replaces the wrong file.</li>
+        <li>A part of a path is replaced by a symbolic link while the transfer works, which leads the transfer's writes, deletes or changes of owner outside the tree it is working on.</li>
+      </ol>
+
+      <p><em>Data set coherence</em></p>
+
+      <ol start="12">
+        <li>Each file is read at a different moment, so the copy of a tree is the tree at no one moment.</li>
+        <li>A program keeps one state in several files and has updated some of them, as between two saves, so the copy holds part old and part new.</li>
+        <li>A reader of a group of moved files has opened some of them, and finds the rest gone.</li>
+        <li>A reader of a group of destination files reads while they are being replaced, and sees some old and some new.</li>
+        <li>A process opens one of the new destination files before the rest of the group is in place.</li>
+      </ol>
+
+      <p><em>Permissions</em></p>
+
+      <ol start="17">
+        <li>Moving files between accounts needs root's rights, and run with them, the transfer reads what the source account could not read, such as a file reached through a symbolic link that leads outside the account, and writes where the destination account could not write.</li>
+        <li>Files copied by root are owned by root, or keep the source account's owner, until they are given the destination account's; meanwhile they are another account's files inside the destination's home.</li>
+        <li>A file that a process has open changes owner. The process keeps its descriptor, so a process of one account goes on reading or writing a file that now belongs to another.</li>
+        <li>A file has a hard link outside the moved set. Changing its owner or mode then also changes the file reached through the other link, possibly in another account.</li>
+        <li>Setuid or setgid bits, device nodes, or a socket carried into another account give that account a power it did not have.</li>
+        <li>A file that replaces another carries its own permission bits, so who can read the entry at the destination changes: a file opened to a group by a share is closed to it, or a private one is opened.</li>
+        <li>Mode, times, extended attributes or access control lists are lost or changed, so the file at the destination is not the file at the source; an access control list naming a uid of the source's system means another account at the destination.</li>
+      </ol>
+
+      <p><em>Interruption</em></p>
+
+      <ol start="24">
+        <li>A power cut, a crash or a pulled drive partway through leaves files on neither side, or on both.</li>
+        <li>The source is deleted before the copy is on the storage, and a power cut then loses it.</li>
+        <li>The destination runs out of space or quota halfway.</li>
+        <li>A file partly copied at the destination looks like a whole one.</li>
+        <li>After an interruption, a file is left on both sides, and the two copies are then changed separately.</li>
+        <li>Another transfer, or an operation on an account or a storage, such as deleting the account or unplugging the storage, acts on the same files at the same time.</li>
+      </ol>
+
+      <h2>Protocol</h2>
 
       <p>
-        The steps, each under an account in a process forked from the interpreter, which gives up root's ids for the account's and runs the step's code without starting a program. The kernel marks a process not dumpable when it changes its uid, and as it starts nothing new it stays so, so no process of the account can attach to it and change what it reads or writes:
+        The protocol by which a transfer meets these hazards is not settled. It is to be written here, with each hazard and how it is met.
       </p>
-
-      <ol>
-        <li><em>Hold and freeze.</em> Both accounts are held, <RT·code>/run/Account-Tree/transfer/&lt;account&gt;</RT·code>, so the guard refuses to enter them, open their window or a file of theirs, or start another transfer of them, until the transfer ends. Unless the option <RT·code>live</RT·code> is given, every process of the two accounts is frozen, <RT·code>Transfer·Quiet.py</RT·code>: systemd keeps an account's sessions and services in its slice, <RT·code>user-&lt;uid&gt;.slice</RT·code>, and writing 1 to the slice's <RT·code>cgroup.freeze</RT·code> stops every process in it, and any that starts in it later, until 0 is written. The gate moved into the root cgroup before the interpreter started, and the transfer's processes start from the interpreter, so freezing the asking account does not freeze the transfer; a login account frozen is its desktop paused, screen and sound, for the length of the transfer. A process forked at the freeze waits on a pipe from the interpreter and thaws the slices when the pipe closes, which it does when the interpreter exits for any reason, so an account is never left frozen.</li>
-        <li><em>End the writers of the source.</em> A process with a file of the items open for writing, or mapped shared and writable, is ended, of whatever account, as a share lets another account's programs reach a tree. A frozen process cannot run its handler for SIGTERM, which is what lets it save and close its files, so it is first moved into a cgroup of its own that is not frozen, which thaws it, then sent SIGTERM, and SIGKILL if it is still there five seconds later. A process that only reads a source file is left frozen: it changes nothing.</li>
-        <li><em>Stage.</em> Under the target account, the destination is found: an existing directory the items go in, or, for one item, the name it is to have in an existing directory, as with <RT·code>cp</RT·code>. A stage is made in the destination directory, <RT·code>.Account-Tree-stage-&lt;random&gt;</RT·code>, mode 0700, on the same file system, so placing is a rename.</li>
-        <li><em>Read and write.</em> A reader under the source account and a writer under the target account, joined by a Unix socket pair, <RT·code>Transfer·Journal.py</RT·code>. The reader walks each item without following a link and sends Man-In-Grey journals in the Transfer language, a few hundred files each: a directory, a file, a link, a named pipe, each with its mode and time; a socket or device file is reported and not made. A file goes as an open descriptor beside the journal, never as bytes in it, opened by the reader under the source account, so the kernel has checked its right to read it. The writer checks each journal as a guard does: well formed; every path relative, without <RT·code>.</RT·code> or <RT·code>..</RT·code>, and in a directory the journal made, so no path passes through a link; each descriptor used once; a link leading outside the item refused unless <RT·code>outside-link</RT·code>; a setuid or setgid bit refused unless <RT·code>setuid</RT·code>. It then plays the journal into the stage from a mount namespace in which every mount but the stage is read-only, <RT·code>Kernel.mount__writable_only</RT·code>, so nothing it writes can land anywhere else. A refused journal ends the transfer with the destination untouched. A file whose size or time changed while it was read is reported, as GNU tar reports one.</li>
-        <li><em>Place.</em> Under the target account, <RT·code>Transfer·Place.py</RT·code>, in two passes. The plan decides every item under the options, against the destination as it is, and checks each receiving directory is writable and not immutable or append only, and that an entry replaced in a directory with the sticky bit is the target's own; a conflict the options refuse stops the transfer before anything is placed. Placing renames with <RT·code>renameat2</RT·code>: a new entry with <RT·code>RENAME_NOREPLACE</RT·code>, so one that appeared since the plan is not replaced. Between the plan and placing, every process attached to an entry that is to be replaced, with a file of it open, read or write, mapped, or as its working directory, is ended as the writers of the source were, so no program goes on with some of its files old and some new; a replaced one with <RT·code>RENAME_EXCHANGE</RT·code>, trading places in one step, so the old entry lands in the stage, and a program that has it open keeps reading it until it closes it. An entry that replaces one of its own kind takes its permission bits; see Permission of a replaced entry. A directory without write permission, as a promoted tree is, is given it for its rename, since the kernel rewrites its <RT·code>..</RT·code>, and has its mode put back. A step that fails undoes the steps done, in reverse. Nothing is written through a link at the destination: every directory is opened with <RT·code>O_NOFOLLOW</RT·code>, and a link is an entry like any other.</li>
-        <li><em>Move.</em> For a move, under the source account, what was read and placed is deleted, deepest first: a file only when it is still the one read, the same device and inode, and a directory only when it is empty, so an entry made during the copy stays. What the destination held already goes too: a link there with the same text, and each directory merged into one there, once it is empty, so a merge that moves everything leaves nothing of the source, and one that skipped an entry leaves that entry and the directories above it.</li>
-        <li><em>End.</em> The stage is deleted under the target account, with what replacing put in it; the accounts are thawed, the holds released, and the tree's notice written.</li>
-      </ol>
 
       <p>
         The options, for an item that exists at the destination: <RT·code>refuse</RT·code>, the default, places nothing; <RT·code>replace</RT·code> puts the new item in its place; <RT·code>rename</RT·code> places it as <RT·code>name (1)</RT·code>, or the next free number; <RT·code>merge</RT·code> overlays two directories, placing each entry the old one lacks, merging directories in both, and deciding every other entry in both by <RT·code>update</RT·code>, replaced when the new one is newer, <RT·code>clobber</RT·code>, replaced, <RT·code>skip</RT·code>, the default, or <RT·code>rename</RT·code>. Two links holding the same text are the same entry. An item that is a directory on one side only is decided by the merge choice. On the command line the choices are words, as <RT·code>merge-update</RT·code>; in the window, the files window opened from the Account panel, they are two rows of radio buttons, the merge row offered when merge is chosen, beside check boxes for the other options.
@@ -855,13 +906,10 @@
         An entry placed where the destination had none keeps the permission bits it had at the source. One that takes the place of an entry of its own kind, by <RT·code>replace</RT·code>, <RT·code>merge-update</RT·code> or <RT·code>merge-clobber</RT·code>, takes that entry's bits: who can read and write a thing at the destination was decided there. Were the source's bits kept, a file opened to the group by a share would be closed to it when its contents were replaced, and a private one could be opened. When a directory replaces a directory, this holds at every depth, each entry taking the bits of the one at its path. The bits are given in the stage, before the exchange, so an entry is never at the destination with others. The setuid and setgid bits are never taken from what is replaced, since they would mark new contents with the trust given to the old.
       </p>
 
-      <h2>What a transfer does not give</h2>
+      <h2>View set aside</h2>
 
       <p>
-        A transfer does not give a program's own consistency. A program frozen partway through saving three related files leaves one new and two old, and only the program knows when its files agree; a program ended with SIGTERM saves or abandons its work as it was written to. A process of an account that runs outside its slice, as one started by root with <RT·code>runuser</RT·code>, is not frozen, though it is ended when it is attached. With <RT·code>live</RT·code> nothing is frozen or ended, the Unix way, and a file changed while it was read is reported. Placing is a series of renames, each atomic; a power cut between two leaves each entry old or new, never half written, and a stage, which the person deletes.</p>
-
-      <p>
-        Views were set aside for this. A view makes a child account's files the parent's to every program the parent runs, which undoes the separation the child account exists for; a symbolic link in the child's home is followed with the parent's rights, unless every view is mounted <RT·code>nosymfollow</RT·code>; and the mounts multiply with the tree, each to be set at each session. A reader and a writer under the two accounts need no mount, and the kernel checks each side with that side's own rights.
+        Views were set aside for transfer. A view makes a child account's files the parent's to every program the parent runs, which undoes the separation the child account exists for; a symbolic link in the child's home is followed with the parent's rights, unless every view is mounted <RT·code>nosymfollow</RT·code>; and the mounts multiply with the tree, each to be set at each session. A reader and a writer under the two accounts need no mount, and the kernel checks each side with that side's own rights.
       </p>
 
       <h2>Deleting files</h2>
@@ -967,7 +1015,7 @@
         <li><RT·code>Share.py</RT·code>: making, ending, recording and applying shares.</li>
         <li><RT·code>Sound.py</RT·code>: the sound of a tree: its buses, the switches, the permits and their marks, the devices, the volumes, and the FIFOs between the hub and the accounts.</li>
         <li><RT·code>Notice.py</RT·code>: a tree's notice, written after each change and watched, through <RT·code>Kernel.inotify__watch</RT·code>, by the tree's windows and routers.</li>
-        <li><RT·code>Transfer.py</RT·code>, <RT·code>Transfer·Journal.py</RT·code>, <RT·code>Transfer·Place.py</RT·code>, <RT·code>Transfer·Quiet.py</RT·code>: transfers between accounts and deleting an account's files, the transfers' journals and the writer's checks, placing, and freezing the accounts and ending the processes attached.</li>
+        <li><RT·code>Transfer.py</RT·code>, <RT·code>Transfer·Journal.py</RT·code>, <RT·code>Transfer·Place.py</RT·code>, <RT·code>Transfer·Quiet.py</RT·code>: transfers between accounts and deleting an account's files, the transfers' journals and the writer's checks, placing, and the processes attached to what is transferred.</li>
         <li><RT·code>Sound·Router.py</RT·code>: the router's plan, made from the gate's answer, and the router that carries it out in the account's PipeWire.</li>
         <li><RT·code>Storage.py</RT·code>, <RT·code>StoragePlug.py</RT·code>, <RT·code>System.py</RT·code> and <RT·code>SameAccount.py</RT·code>: the storage databases and attach; plug and unplug, and the lock; the system database and limits; which accounts are the same account, and the settings carried between systems.</li>
         <li><RT·code>Database.py</RT·code>: the two kinds of database, their hash chain and their schemas. Once the record gate is built, imported by the record interpreter only, so that no root process opens a database.</li>
@@ -1009,7 +1057,6 @@
       <ul>
         <li>What is left to verify of sound on IdealX; see To verify in <RT·code>design_audio.html</RT·code>.</li>
         <li>A first run of <RT·code>window_open</RT·code> under systemd, on IdealX: in the test system a stand-in for <RT·code>systemd-run</RT·code> started the window, so a session with <RT·code>PAMName=login</RT·code> and no terminal is yet to be seen.</li>
-        <li>A list, before a transfer, of the programs it would end, to confirm in the files window.</li>
         <li>Progress of a long transfer in the files window.</li>
         <li>End sessions and rename on a child's row in the window, and the kinds of resource other than a child account and sound.</li>
         <li><RT·code>rename</RT·code>.</li>
