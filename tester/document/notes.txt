@@ -9,7 +9,7 @@ I propose these commands for the tester:
 
 > list other release updates # lists names of files that are on the developer or release branch release directory that have been updated since the version on the tester branch release directory were made.  Also issues errors for those on the tester branch release directory that are newer than those on the developer/release branch release directory.
 
-> other release merge   # for core_tester_branch, merges from core_developer_branch. Before the merge, publishes message if any file under the `$REPO_HOME/tester` would be changed, and asks the tester really wants to do the merge.
+> other release merge   # for core_tester_branch, merges from branch_core-developer. Before the merge, publishes message if any file under the `$REPO_HOME/tester` would be changed, and asks the tester really wants to do the merge.
 
 > push  # pushes changes to upstream repo, gives errors if files were changed anywhere except under $REPO_HOME/tester, and refuses to push.  This can be gotten around by using manual git commands, but in the future, there might be permission problems.
 
@@ -23,7 +23,7 @@ I propose these commands for the tester:
 
 How they are used:
 
-1. The tester normally works on the core_tester_branch. He starts there after entering the project with `. env_tester`.  He merges changes from the core_developer_branch when ready to accept the next batch of changes from the developer.
+1. The tester normally works on the core_tester_branch. He starts there after entering the project with `. env_tester`.  He merges changes from the branch_core-developer when ready to accept the next batch of changes from the developer.
 
 2. When the tester is feels a release is "done" he publishes it using `publish`. One would imagine the tester is in communication with the team before doing this. It is also interesting in that it gives the tester the last word on whether something gets published.
 

@@ -6,7 +6,7 @@
 
 ** Developer branch
 
-- =core_developer_branch=
+- =branch_core-developer=
   - Single canonical development branch.
   - Developer role users commits source changes and updated release artifacts here.
   - Toolsmith role installs shared tools here
@@ -15,7 +15,7 @@
 
 - =core_tester_branch=
   - Main testing branch.
-  - Derived from and merges from =core_developer_branch=.
+  - Derived from and merges from =branch_core-developer=.
   - Tester does normal day-to-day work here.
 
 - =release_tester_<major>[.<minor>]=
@@ -27,7 +27,7 @@
 
 - =release_<major>[.<minor>]=
   - Made by a tester publishing a test branch.
-  - Hence,  core_developer_branch -merge->  core_tester_branch -publish-> release_branch
+  - Hence,  branch_core-developer -merge->  core_tester_branch -publish-> release_branch
   - There is never a =release_<major>.0=; that case is named =release_<major>=.
   - =release_3= is treated as version =(3, 0)= for ordering.
   - Though possible, editing release branches is discouraged due to maintenance issues, instead upgrade users to new releases.
@@ -72,7 +72,7 @@
 - Developer
   - Works under =$REPO_HOME/developer= (e.g. after ~. ./env_developer~).
   - Updates code and runs =release= to populate =$REPO_HOME/release=.
-  - Commits and pushes changes on =core_developer_branch=.
+  - Commits and pushes changes on =branch_core-developer=.
 
 - Tester
   - Works under =$REPO_HOME/tester= (after ~. ./env_tester~).
@@ -81,9 +81,9 @@
 
 - Toolsmith
   - Works on shared code under =tool_shared/= (not the git-ignored =tool_shared/third_party/=).
-  - Commits shared tool changes on =core_developer_branch=.
-  - Developer picks these up via ~git pull~ on =core_developer_branch=.
-  - Tester gets them when merging from =core_developer_branch= into tester branches.
+  - Commits shared tool changes on =branch_core-developer=.
+  - Developer picks these up via ~git pull~ on =branch_core-developer=.
+  - Tester gets them when merging from =branch_core-developer= into tester branches.
 
 ** third_party tools
 
@@ -117,7 +117,7 @@
   - Developer uses the local `release` tool to promote work product and make it visible to the tester role users.
 - Tester domain:
   - =tester/= and its subtrees.
-- Toolsmith changes to shared code are made on =core_developer_branch= and flow to testers via merges.
+- Toolsmith changes to shared code are made on =branch_core-developer= and flow to testers via merges.
 
 ** Executable files
 
@@ -139,7 +139,7 @@
 
 * Workflows
 
-** Developer workflow (core_developer_branch)
+** Developer workflow (branch_core-developer)
 
 - Upfront work done by toolsmith
   1. Makes the central repository at remote called =github_repo=  and/or at =reasoning_repo=.  Check the =.git/config= of another project using the same remotes for details.
@@ -151,8 +151,8 @@
   2. Put developer created ad hoc local tests into =developer/experiment= directory. Develop real tests as the test role. Sometimes tests will be moved from =developer/experiment= to to =tester=.
   3. Run =release= to update =$REPO_HOME/release= artifacts. A generic release program comes with the Harmony Skeleton.  The developer might need to customize the local copy found in =developer/tool=.
   4. Commit changes (code + release artifacts + any shared tools). In a future version of the Harmony skeleton there will be a script =developer/tool/push= for this, but currently the developer runs git directly.
-  5. Push to =origin/core_developer_branch=.
-- The state of =release/= on =core_developer_branch= defines what the tester will see next time they merge.
+  5. Push to =origin/branch_core-developer=.
+- The state of =release/= on =branch_core-developer= defines what the tester will see next time they merge.
 
 ** Tester workflow on core_tester_branch
 
@@ -168,10 +168,10 @@
 
 - Accepting a new core release:
   1. Use “list updates” / “merge from developer” helper:
-     - Compares =core_tester_branch= with =core_developer_branch=, focusing on =release/= (and possibly shared tools).
+     - Compares =core_tester_branch= with =branch_core-developer=, focusing on =release/= (and possibly shared tools).
      - Lists changed files and executable files.
   2. If acceptable:
-     - Merge =origin/core_developer_branch= into =core_tester_branch=.
+     - Merge =origin/branch_core-developer= into =core_tester_branch=.
      - Commit / resolve as needed.
      - Push updated =core_tester_branch=.
 
@@ -196,14 +196,14 @@
 
 ** Toolsmith workflow
 
-- Toolsmith edits shared code (not =third_party/=) on =core_developer_branch=.
+- Toolsmith edits shared code (not =third_party/=) on =branch_core-developer=.
 - Steps:
-  1. ~. ./env_developer~ (or a dedicated toolsmith env that still uses =core_developer_branch=).
+  1. ~. ./env_developer~ (or a dedicated toolsmith env that still uses =branch_core-developer=).
   2. Modify shared code (e.g. under =tool_shared/=).
-  3. Commit changes on =core_developer_branch=.
-  4. Push to =origin/core_developer_branch=.
+  3. Commit changes on =branch_core-developer=.
+  4. Push to =origin/branch_core-developer=.
 - Developer picks up these changes via normal pulls.
-- Tester gets these changes when merging from =core_developer_branch= into tester branches.
+- Tester gets these changes when merging from =branch_core-developer= into tester branches.
 - Tools should highlight such changes (and executables) before merges so the tester knows when shared infrastructure has shifted.
 
 * Tester commands (conceptual)
@@ -241,7 +241,7 @@
 
 - =list other release updates=
   - Compares the current tester branch with its corresponding developer branch:
-    - =core_tester_branch= ↔ =core_developer_branch=
+    - =core_tester_branch= ↔ =branch_core-developer=
     - =release_tester_<N[.M]> ↔ release_<N[.M]>=
   - Restricts comparison to =$REPO_HOME/release/**=.
   - Lists:
@@ -251,7 +251,7 @@
 
 - =other release merge= (name TBD)
   - For =core_tester_branch=:
-    - Merges from =core_developer_branch=.
+    - Merges from =branch_core-developer=.
   - For =release_tester_<N[.M]>=:
     - Merges from =release_<N[.M]>=.
   - Before merging:
@@ -318,12 +318,12 @@
 
 * Summary
 
-- One canonical developer branch: =core_developer_branch=.
+- One canonical developer branch: =branch_core-developer=.
 - Tester branches:
   - =core_tester_branch= for ongoing testing.
   - =release_tester_<major>[.<minor>]= for specific release testing.
 - Release branches:
   - =release_<major>[.<minor>]= with numeric version ordering and implicit minor 0.
 - Tester owns =$REPO_HOME/tester/**=; pushes changing other areas are against policy and require explicit confirmation.
-- Shared tools are changed on =core_developer_branch= and flow to testers via controlled merges.
+- Shared tools are changed on =branch_core-developer= and flow to testers via controlled merges.
 - Per-command CLIs in =$REPO_HOME/tester/tool/= enforce policies softly, always listing executable changes and asking before doing anything risky.
