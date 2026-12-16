@@ -80,7 +80,7 @@ Most people will not need this. Account-Tree works the same with the accounts ke
 4. PipeWire with WirePlumber (`pw-cli`, `pw-dump`, `pw-link`, `pw-metadata`, `wpctl`), for sound.
 5. `cryptsetup`, `systemd-cryptenroll` and a FIDO2 key, for removable storage only.
 6. A C compiler and make, to build the request gate.
-7. [Man-In-Grey](https://github.com/Thomas-Walker-Lynch/Man-In-Grey), the companion project that provides the gate, guard and interpreter, built from its `core_developer_branch`, the branch a clone checks out.
+7. [Man-In-Grey](https://github.com/Thomas-Walker-Lynch/Man-In-Grey), the companion project that provides the gate, guard and interpreter, built from its `branch_core-developer`, the branch a clone checks out.
 
 Account-Tree is developed and used on Arch Linux with GNOME.
 
