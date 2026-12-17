@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <title>Reading guide to the RT project stack</title>
+    <script>
+      {
+        let dirpr_library = null;
+        try{ dirpr_library = localStorage.getItem("RT.dirpr_library"); }catch(e){}
+        window.RT = window.RT || {};
+        RT.dirpr_library = RT.dirpr_library || dirpr_library || "https://style.ReasoningTechnology.com/Manuscript";
+        document.write('<script src="' + RT.dirpr_library + '/Core/RT-Manuscript_make.js"><\/script>');
+      }
+    </script>
+    <script>
+      window.RT.theme_preference('inverse_wheat');
+      window.RT.load('Layout/paginate');
+      window.RT.load('Layout/article_tech_ref');
+      window.RT.load('Element/theme_selector');
+    </script>
+  </head>
+  <body>
+    <RT·theme-selector></RT·theme-selector>
+    <RT·article>
+      <RT·title
+        author="Claude, for Thomas Walker Lynch"
+        date="2026-12-16"
+        title="Reading guide to the RT project stack">
+      </RT·title>
+
+      <RT·TOC level="1-2"></RT·TOC>
+
+      <RT·section>
+        <RT·name>Purpose</RT·name>
+        <p>
+          Five Reasoning Technology projects build on one another. From the most fundamental to the most abstract:
+        </p>
+        <ol>
+          <li><RT·code>Harmony</RT·code>, the project skeleton the other four are made from.</li>
+          <li><RT·code>RT-Style</RT·code>, the RT conventions: the semantic tags and engine that render every project's documents, the code format, and the naming of identifiers, files and projects.</li>
+          <li><RT·code>Mosaic</RT·code>, the test bench every project's tests are run by.</li>
+          <li><RT·code>Eanpi</RT·code>, a FUSE file system with atomic group transfer, written for Account-Tree.</li>
+          <li><RT·code>Account-Tree</RT·code>, light containers made of Linux accounts.</li>
+        </ol>
+        <p>
+          For each project this guide gives its purpose and value, then a summary of each document in it. It is written for Weill, who is to integrate Eanpi into Account-Tree; the chapter Integrating Eanpi into Account-Tree gathers what bears on that work, and the chapter Housekeeping lists the inconsistencies found while reading.
+        </p>
+        <p>
+          The guide was made from the archives of 2026-12-16, between UTC 13:59 and 14:03. The two Mosaic archives are the same file, byte for byte, and were read once. A document found at the same relative path in more than one project was read once: Harmony's skeleton documents are summarized under Harmony, and where a project's copy differs from Harmony's, the difference is noted. Man-In-Grey, which Eanpi and Account-Tree depend on for their gates, is not among the archives, and is described here only as the other documents describe it.
+        </p>
+
+        <RT·section>
+          <RT·name>Version of each archive</RT·name>
+          <ol>
+            <li><RT·code>Harmony</RT·code> at commit <RT·code>0d2f18a</RT·code>: Harmony v3.5.7.</li>
+            <li><RT·code>RT-Style</RT·code> at <RT·code>v1.0-125-gd9ad481</RT·code>: RT-Style v7.0.1, on Harmony v3.5.5.</li>
+            <li><RT·code>Mosaic</RT·code> at <RT·code>8d5a3d0</RT·code>: Mosaic v2.0.5, on Harmony v3.5.6.</li>
+            <li><RT·code>Eanpi</RT·code> at <RT·code>f19a0c4</RT·code>: Eanpi v0.1.6, pass 6, on Harmony v3.5.6.</li>
+            <li><RT·code>Account-Tree</RT·code> at <RT·code>e0bd690</RT·code>: Account-Tree v5.0.54, pass 54, on Harmony v3.5.6.</li>
+          </ol>
+        </RT·section>
+      </RT·section>
+
+      <RT·section>
+        <RT·name>Harmony</RT·name>
+
+        <RT·section>
+          <RT·name>Purpose and value</RT·name>
+          <p>
+            Harmony is a language agnostic project skeleton: a directory layout, a set of role environments, and the tools that build, promote, test, release and update a project, kept in a git repository from which new projects are made with <RT·code>new-project</RT·code>. Work is done under a role, administrator, developer, tester or consumer, each entered with <RT·code>./setup &lt;role&gt;</RT·code>, which starts a shell with that role's tools first on <RT·code>PATH</RT·code>. Source is kept in <RT·code>developer/authored/&lt;Namespace&gt;.&lt;Tool&gt;</RT·code>, where the suffix names the build component; <RT·code>build</RT·code> stages the work product on the developer's scratchpad and <RT·code>promote write</RT·code> copies it to <RT·code>consumer/</RT·code>, the only place tests and installers read from.
+          </p>
+          <p>
+            Its value is that every RT project has the same shape: a person who knows one knows where everything is in the others, the same commands build and test each, a fresh clone checks itself with the skeleton's own test, <RT·code>ExampleGreet_0</RT·code>, before anything of the project is trusted, and a fix to the skeleton is carried into each project by <RT·code>skeleton_diff</RT·code> and <RT·code>skeleton_update</RT·code>. Directory names state a property of each file in them, in the order role, provenance, capability, lifecycle, tracking, which is the first approximation of the property file system Eanpi is meant to grow toward.
+          </p>
+        </RT·section>
+
+        <RT·section>
+          <RT·name>Document</RT·name>
+          <p>
+            Except for the README, these are skeleton documents, and each of the other four projects holds a copy at the same path. The copies are identical to Harmony's except <RT·code>document/introduction_Harmony.html</RT·code>, noted below.
+          </p>
+          <ol>
+            <li>
+              <RT·code>README.md</RT·code>: a short introduction for GitHub. It gives the manual bootstrap of a project, clone, remove <RT·code>.git</RT·code>, rename, and <RT·code>git init</RT·code>, which <RT·code>new-project</RT·code> now does, and says how to read the documents offline through a local RT-Style.
+            </li>
+            <li>
+              <RT·code>document/introduction_Harmony.html</RT·code> (2026-12-15): the full introduction. Making a project with <RT·code>new-project</RT·code>; taking on a role and what the role setup puts in the environment, in what order; each role's directory and what it holds; building and promoting, and how a fresh clone checks itself; project dependencies, installed beside the project and linked in under <RT·code>shared/project-dependency</RT·code> with an <RT·code>.init</RT·code> file; directory names as properties; the meanings of authored, made, scratchpad and inherited; where documents go and that they are written in RT Style; what git tracks; and the cycle of promotion, test and release. Harmony's copy is newer than the one in the other four projects: it adds the administrator tool <RT·code>RT-Style_heading_to_section</RT·code> and the rule that a division of a document is an <RT·code>RT·section</RT·code> with its <RT·code>RT·name</RT·code>, since a heading tag is left out of the numbering and the table of contents.
+            </li>
+            <li>
+              <RT·code>document/role-and-workflow_product-development.html</RT·code> (2026-12-10): the workspace roles and their boundaries (a developer never writes into <RT·code>tester/</RT·code>, a tester never patches <RT·code>developer/</RT·code>), the external roles of product manager, project manager and architect, the four loops of their work, and the arrangement of one shell for each role kept open for the session, with root's shell in a terminal of its own, outside the editor, so that no code the developer account can change sends input to it.
+            </li>
+            <li>
+              <RT·code>document/role-and-workflow_product-maintenance.html</RT·code> (2026-12-01): the policy of fixing in new releases where possible, the teams (tester, core developer, branch maintenance, triage), the released-product and core-developer issue queues, and how triage files tickets against <RT·code>branch_core-developer</RT·code> and the <RT·code>release_v&lt;major&gt;</RT·code> branches.
+            </li>
+            <li>
+              <RT·code>document/handing-over-work_numbered-pass.html</RT·code> (2026-12-10): how a collaborator working in a copy of the project hands work over. A pass is <RT·code>pass_&lt;N&gt;.patch</RT·code> with its program <RT·code>pass_&lt;N&gt;</RT·code>, put in <RT·code>$REPO_HOME/scratchpad</RT·code> and run from <RT·code>$REPO_HOME</RT·code> with <RT·code>preview</RT·code> or <RT·code>run</RT·code>. The program checks the role, the project, the directory and the git tree; the pass order, against the pass mark (<RT·code>PASS</RT·code> in the project's <RT·code>Version.py</RT·code>); the time of every file against the mark's modification time; and the content of each file the patch touches, by sha256; then applies the patch and makes any change to data, safely and repeatably. It also gives how to take a pass back, and how to make one with <RT·code>git diff -M --binary</RT·code>. This is the procedure Weill's work on Eanpi and Account-Tree is handed over by.
+            </li>
+            <li>
+              <RT·code>document/writing_tool-script.html</RT·code> (2026-12-10): the conventions for an RT tool. No arguments prints the help, which is the module docstring; the first argument is a command word; the scope commands <RT·code>project</RT·code>, <RT·code>tree</RT·code>, <RT·code>local</RT·code> and <RT·code>file</RT·code>; <RT·code>preview</RT·code> run through the same code as the real run; a log of one line per action with a summary of counts, printed by <RT·code>CLI()</RT·code> and never by the work functions; no following of directory links; relative paths in what is written; and the rules for changing files safely: checkpoint with git, change only what is recognized exactly, keep everything else byte for byte, a second run finds nothing to do, delete only what nothing still uses. Ends with a Python skeleton and three exercises.
+            </li>
+            <li>
+              <RT·code>administrator/document/how-to_add-project-dependency.html</RT·code> (2026-12-15): a dependency is installed as a sibling of the project and linked through the tracked <RT·code>project</RT·code> link; its <RT·code>&lt;name&gt;.init</RT·code> is sourced by every role, so it is quick, idempotent, tests that the dependency runs before using it, and prints nothing in normal use; installation notes sit beside it; the links themselves are not tracked. <RT·code>Python.init</RT·code>, <RT·code>Mosaic.init</RT·code> and <RT·code>Java.init</RT·code> are the examples.
+            </li>
+            <li>
+              <RT·code>administrator/document/how-to_release.html</RT·code> (2026-12-01): the administrator cuts <RT·code>release_v&lt;major&gt;</RT·code> from <RT·code>branch_core-developer</RT·code>, tags <RT·code>v&lt;major&gt;.&lt;minor&gt;</RT·code>, pushes, and makes the release branch the repository's default; patches to a release raise the minor number and are ported back to the core branch.
+            </li>
+            <li>
+              <RT·code>administrator/document/how-to_update-from-skeleton.html</RT·code> (2026-12-15): skeleton files are replaced from Harmony, merged files (<RT·code>.gitignore</RT·code>, <RT·code>shared/tool/version</RT·code>) keep the project's lines, seed files (role setups, <RT·code>project.mk</RT·code>, <RT·code>test_all</RT·code>, the test lists) are added when missing and never replaced. <RT·code>skeleton_diff</RT·code> reports drift in six sections; <RT·code>skeleton_update</RT·code> applies it on a committed tree, with a plan file for projects laid out otherwise. Open: making Harmony the one authoritative copy while still allowing customization.
+            </li>
+            <li>
+              <RT·code>developer/document/development-environment.html</RT·code> (2026-12-10): setting up the shell for each role in Emacs, as named shell buffers; <RT·code>env_to_emacs</RT·code>, through <RT·code>emacsclient</RT·code>, gives each buffer its role's environment so <RT·code>M-x compile</RT·code> finds the role's tools; the two histories of a shell buffer; how Emacs tracks the working directory.
+            </li>
+            <li>
+              <RT·code>developer/document/naming_file-and-directory.html</RT·code> (2026-12-10): how RT-Style's <RT·code>naming.html</RT·code> applies to a project's files: components joined by underscore, words by hyphen, proper nouns kept whole, demotion where a language forbids the hyphen, the namespace and middle-dot rule for module files, the <RT·code>.lib.c</RT·code>, <RT·code>.CLI.c</RT·code> and <RT·code>.kmod.c</RT·code> suffixes, and singular directory names. One exercise.
+            </li>
+            <li>
+              <RT·code>developer/document/single-file_C-module-and-namespace.html</RT·code> (2026-12-01): RT C keeps interface and implementation in one file; a <RT·code>·ONCE</RT·code> include guard, and an implementation block gated by a macro named for the namespace and module, which the build passes with <RT·code>-D</RT·code> when compiling that module's object. Middle-dot namespaces, the <RT·code>Local</RT·code> macro for internal linkage, <RT·code>.CLI.c</RT·code> entry points, and the build and promotion of <RT·code>ExampleGreet</RT·code> through <RT·code>Harmony.mk</RT·code>.
+            </li>
+            <li>
+              <RT·code>developer/document/writing_installer.html</RT·code> (2026-12-02): root runs only what root installed. An installer installs from <RT·code>consumer/</RT·code> and warns when <RT·code>authored/</RT·code> differs; reads the checkout as data, never following links; checks that every directory up to <RT·code>/</RT·code> is root's; isolates the commands root runs with <RT·code>#!/usr/bin/python3 -IB</RT·code>; writes only what differs, each file through a temporary and a rename; offers <RT·code>preview</RT·code>, <RT·code>diff</RT·code>, <RT·code>run</RT·code>, <RT·code>remove</RT·code> and <RT·code>from</RT·code>. Tests never install.
+            </li>
+            <li>
+              <RT·code>shared/project-dependency/Java.org</RT·code> and <RT·code>Python.org</RT·code>: installation notes. Java: a Temurin JDK 25 downloaded beside the projects, checked against Adoptium's checksum, linked as <RT·code>jdk</RT·code>. Python: 3.12.3 built from source, static and relocatable, with <RT·code>CONFIG_SITE=</RT·code> and <RT·code>--libdir</RT·code> to defeat the distribution's <RT·code>lib64</RT·code> default, pip run as a module. <RT·code>Mosaic.init</RT·code> carries its own installation notes in its comments.
+            </li>
+          </ol>
+        </RT·section>
+      </RT·section>
+
+      <RT·section>
+        <RT·name>RT-Style</RT·name>
+
+        <RT·section>
+          <RT·name>Purpose and value</RT·name>
+          <p>
+            RT-Style is a client-side JavaScript engine that turns HTML written with semantic <RT·code>RT·</RT·code> tags into a paginated technical manuscript in the browser. An author writes structure, <RT·code>RT·section</RT·code>, <RT·code>RT·code</RT·code>, <RT·code>RT·math</RT·code>, <RT·code>RT·term</RT·code>, grids, counters and notes, and the engine applies theme and layout from JavaScript; there is no CSS to edit. Documents load the engine from <RT·code>style.ReasoningTechnology.com</RT·code>, or from a local build registered once through <RT·code>setup.html</RT·code>. The project also holds the RT naming and code-format documents, which every other project refers to as the authority, and <RT·code>RT_Formatter</RT·code>, an Emacs formatter for RT code format.
+          </p>
+          <p>
+            Its value is that every RT document, from the skeleton's manuals to the book, is plain HTML readable in source, with numbering, cross references, tables of contents and pagination computed rather than maintained by hand, and that RT's conventions for names and code are written down in one place.
+          </p>
+        </RT·section>
+
+        <RT·section>
+          <RT·name>Document</RT·name>
+          <ol>
+            <li>
+              <RT·code>README.md</RT·code>: what RT-Style does and how to build it so its own manuals render. It is older than the engine: it shows the tags with a hyphen (<RT·code>RT-article</RT·code>) where the engine now uses the middle dot, and a version output of v5.3.
+            </li>
+            <li>
+              <RT·code>developer/authored/Manuscript.copy/Document/user.html</RT·code>, the User Manual (2026-08-28): the abstraction stack of theme, layout and semantic element; the standard document header; decorators; layout, grid and generator elements; sections as a macro over counters, with named counters for the divisions of a book (Front Matter, Chapter, Appendix); counters, snapshots and reads; cross references by counter and by page; composed leaves and forced breaks; the order of the processing phases; a worked document; reserved names and common mistakes.
+            </li>
+            <li>
+              <RT·code>developer/authored/Manuscript.copy/Document/design.html</RT·code>, the Design and Implementation Manual (2026-08-06): how the engine is built. RT-Style as a Harmony project and its build loop; the global object and how elements plug in; phases and tasks; the boot sequence and deferred loading; elastic pages and why they are kept; splitting and pagination (three gates, breaks migrating outward); the counter's status machine, scoped and milestone modes; sections as a macro; widows and orphans; debugging; invariants; migration notes; glossary. It states that snippets in it are normative and records where the code lags.
+            </li>
+            <li>
+              <RT·code>developer/authored/Manuscript.copy/Document/load_time_by_browser.md</RT·code>: a 183-page manuscript, "Computational Naturalism", loads in 4 seconds in Chrome and 35 in Firefox.
+            </li>
+            <li>
+              <RT·code>developer/authored/Manuscript.copy/setup.html</RT·code>: the page that records, in the browser's local storage, which directory local documents load the engine from.
+            </li>
+            <li>
+              <RT·code>developer/document/naming.html</RT·code> (2026-11-12): the one authority on RT names. The separator ladder (hyphen, underscore, middle dot, dot), demotion where a language forbids the hyphen, component order with the broadest first, case by kind, proper nouns and acronyms kept as written, project names, namespaces, and file and directory names.
+            </li>
+            <li>
+              <RT·code>developer/document/RT-code-format.html</RT·code> (2026-11-12): RT code layout. Interface and instance in place of object, read and write as the two ends of a copy, given and accepted in place of takes, comma-first vertical lists, enclosure spacing, two-space indentation, short forms on one line, and the separation of <RT·code>CLI()</RT·code> from work functions in Python, Bash and C. Two exercises.
+            </li>
+            <li>
+              <RT·code>developer/document/RT-code-format-Lisp.html</RT·code> (2026-11-12): the Lisp addendum. File sections and banners, the comment ontology, middle-dot namespaces in Emacs Lisp, the two-space global offset, vertical branching and binding blocks, cascading closures, parameter order, the TTCA tape terms (leftmost, rightmost, extent, length), and the first/rest loop.
+            </li>
+            <li>
+              <RT·code>developer/document/todo.txt</RT·code>: dated notes from 2026-06-28 to 2026-08-08: theme names to unify, counters for page numbers, a note element to serve footnotes and endnotes, nestable sections (since built), table formatting, the white flash on load, and slow loading of the book.
+            </li>
+            <li>
+              <RT·code>developer/document/counter_status.txt</RT·code> (2026-06-29): the working notes from which the counter's status machine (empty, preamble, between) was designed.
+            </li>
+            <li>
+              <RT·code>developer/document/debug_vars.txt</RT·code>: the two pagination debug switches.
+            </li>
+            <li>
+              <RT·code>developer/document/ontology.org</RT·code> (2025-11-21): an early statement of the authored and made distinction, describing <RT·code>loadable/</RT·code> and <RT·code>release/</RT·code> directories that Harmony no longer has. It carries stray <RT·code>[cite: …]</RT·code> markers.
+            </li>
+            <li>
+              <RT·code>tester/authored/</RT·code> pages: test documents for the engine, read in the browser: <RT·code>Counter/test_0</RT·code> to <RT·code>test_5</RT·code>, <RT·code>Endnote/test_0</RT·code>, <RT·code>Grid/</RT·code> (dictionary, grid, matrix, relation), <RT·code>Note/test_0</RT·code>, <RT·code>TOC/test_0</RT·code> and <RT·code>setup_file/test_0</RT·code>.
+            </li>
+          </ol>
+        </RT·section>
+      </RT·section>
+
+      <RT·section>
+        <RT·name>Mosaic</RT·name>
+
+        <RT·section>
+          <RT·name>Purpose and value</RT·name>
+          <p>
+            Mosaic is a test bench for hierarchical white-box testing, in Java and in Python, built and tested together in one Harmony project. A test is a function given one argument, <RT·code>io</RT·code>, through which it gives the routine under test its input and reads what it wrote; the Testbench counts a test as passing only when it returns exactly true, raises nothing, and leaves nothing on standard output or standard error. The Python <RT·code>IO</RT·code> captures at the descriptor level by default, so the output of child processes is caught too. Projects take Mosaic as a dependency by linking its <RT·code>consumer/</RT·code> directory.
+          </p>
+          <p>
+            Its value is a strict and uniform definition of passing across languages: a silent pass, an exact <RT·code>True</RT·code>, an empty list of conditions counting as a failure, and tests run bottom up so the first failure is nearest its fault. Eanpi's seventeen test modules are written on it, and so is the skeleton's own test in every project.
+          </p>
+        </RT·section>
+
+        <RT·section>
+          <RT·name>Document</RT·name>
+          <ol>
+            <li>
+              <RT·code>README.md</RT·code>: what Mosaic is, the rules a test is judged by, how to build it and run its own tests, and which documents to read.
+            </li>
+            <li>
+              <RT·code>document/introduction_Mosaic.html</RT·code> (2026-12-15): what a test is; where the sources and the work product are; how another project links Mosaic's <RT·code>consumer/</RT·code> and why the link names that directory and not the package inside it; that Mosaic's own <RT·code>Mosaic.init</RT·code> is passed over in Mosaic itself; history, from Ariadne's Java test bench in 2024 to version 2.0 with Python. Eanpi holds a copy that differs: Eanpi's is divided into RT sections but has the older text; Mosaic's has the newer text, on the skeleton's <RT·code>Mosaic.init</RT·code>, but still uses heading tags.
+            </li>
+            <li>
+              <RT·code>document/writing_test.html</RT·code> (2026-12-01): the manual for writing tests. Test modules named for their unit with a number, the smoke tests in <RT·code>_0</RT·code>; in Python, every function given exactly <RT·code>io</RT·code> is a test, the module ends with <RT·code>Mosaic.Testbench.CLI</RT·code>, and a malformed test fails rather than being dropped; the <RT·code>io</RT·code> methods and the two capture levels; <RT·code>Quantifier</RT·code>; the test log; the Java library; the two languages side by side.
+            </li>
+            <li>
+              <RT·code>document/introduction_structured-testing.html</RT·code> (2026-12-01, © 2024): the approach to testing that Mosaic serves. Testbench, test routine and routine under test; pure functions; block and integration tests; failures versus faults, false passes and false fails, reference outputs; testing objectives; unstructured methods (reference output, property check, spot checking, exhaustive) and why structured testing is needed; informed spot checking, refactoring the routine under test, bottom-up testing.
+            </li>
+            <li>
+              <RT·code>developer/document/build.html</RT·code> (2026-12-01): the two namespaces, <RT·code>Java.javac</RT·code> and <RT·code>Python.copy</RT·code>; the <RT·code>javac</RT·code> build component, written for Mosaic, which makes a jar with fixed entry times so an unchanged build promotes nothing; the dependencies (a JDK, Python 3); debugging Java tests with <RT·code>jdb</RT·code>.
+            </li>
+            <li>
+              <RT·code>developer/document/todo.txt</RT·code>: open items, the older ones from before Harmony (a node.js port, message wording, failing on unread standard input), and the 2026-12-01 items from version 2.0: the Java Testbench reports differently from the Python one, Java names predate the RT conventions, and Java reports a test's exception as <RT·code>InvocationTargetException</RT·code>.
+            </li>
+            <li>
+              <RT·code>tester/document/test_all.html</RT·code> (2026-12-01): running Mosaic's own regression tests against <RT·code>consumer/</RT·code>, the order in <RT·code>list_test.txt</RT·code>, what each Java and Python test covers, and adding a test.
+            </li>
+            <li>
+              <RT·code>tester/document/notes.txt</RT·code>: an Emacs function, <RT·code>jdbx</RT·code>, for running <RT·code>jdb</RT·code> with a separate input and output buffer.
+            </li>
+            <li>
+              <RT·code>developer/authored/deprecated/</RT·code>: the project before Harmony, kept at its old paths: its README (which points to an <RT·code>RT_incommon</RT·code> project), build and test transcripts of 2024, installation notes for Emacs, Eclipse and IntelliJ, and "Writing a test", the Java conventions the current manual replaced.
+            </li>
+          </ol>
+        </RT·section>
+      </RT·section>
+
+      <RT·section>
+        <RT·name>Eanpi</RT·name>
+
+        <RT·section>
+          <RT·name>Purpose and value</RT·name>
+          <p>
+            Eanpi is a file system served through FUSE by one server process, <RT·code>Eanpi_server</RT·code>, which presents each store, an Account-Tree home on a storage, at a mount point, translating owners through an id map as an idmapped mount does, and which moves or copies a group of files between mounts as one atomic operation. The FUSE protocol is spoken directly over <RT·code>/dev/fuse</RT·code> in Python, with no libfuse, so that a request can be held, kept unanswered, while a transfer decides and works. The name is the second letters of Ranganathan's facets PMEST.
+          </p>
+          <p>
+            Its value is that it answers the transfer hazards Account-Tree's design lists, which no Linux call answers: a transfer holds every request that touches the group (the process waits; it is not refused), refuses when any file of the group is held open (the server's handle table is an exact record), works on the store directly through descriptors, keeps its state in SQLite storage records so a crash, power cut or pulled drive is finished or undone at the next mount, and leaves to a person, in a recover panel, what it cannot decide alone. It is also the first step toward the property file system of Account-Tree's standard 7.0.
+          </p>
+          <p>
+            State: passes 1 to 6 are applied, v0.1.6. Built are the server, the protocol, id maps, node and handle tables, holds, the planner with all its checks, the transfer, storage records, recovery, the control socket and the <RT·code>Eanpi</RT·code> command, with seventeen Mosaic test modules; and the <RT·code>Eanpi_Test</RT·code> gate, so the tests that need real mounts run without root. Not built: everything on Account-Tree's side, the system record, an installer and a systemd unit.
+          </p>
+        </RT·section>
+
+        <RT·section>
+          <RT·name>Document</RT·name>
+          <ol>
+            <li>
+              <RT·code>README.md</RT·code>: this is Harmony's README unchanged, from an older Harmony (it gives the branch as <RT·code>core-developer_branch</RT·code>). Eanpi has no README of its own.
+            </li>
+            <li>
+              <RT·code>document/design_Eanpi.html</RT·code> (2026-12-14, kept up through pass 6): the specification, precise enough to write Eanpi from. In order:
+              <ol>
+                <li>Name; relation to Account-Tree, whose design chapters Storage and system, Database, Request, Transfer issues and Transfer hazard remediation are prerequisites, and whose 34 numbered transfer issues it answers by number.</li>
+                <li>Term: storage, store, mount, server, inside and outside id, id map, owner, transfer directory, stage, system and storage record, node, handle, group, closure, hold, attached, point of no return.</li>
+                <li>Program and module: Python 3.12.3, standard library only, <RT·code>ctypes</RT·code> for <RT·code>mount</RT·code>, <RT·code>openat2</RT·code>, <RT·code>renameat2</RT·code> and the rest; the module list, each following the CLI rule.</li>
+                <li>Mount: the mount options (<RT·code>allow_other</RT·code>, <RT·code>default_permissions</RT·code>, <RT·code>nosuid</RT·code>, <RT·code>nodev</RT·code>); a mount is given its store, owner, id maps, storage root and the continuity Account-Tree's attach found; recovery runs before a store is served.</li>
+                <li>Presentation: to be indistinguishable from an idmapped mount, with the differences listed (<RT·code>EOVERFLOW</RT·code>, xattr namespaces, no device nodes).</li>
+                <li>Request handling: the opcodes served; all cache timeouts 0 and no writeback cache, so a hold is exact without invalidation; permission checked by the kernel through <RT·code>default_permissions</RT·code>; the resolution rules by which the server, acting under root, reaches exactly the entry asked for.</li>
+                <li>Node and handle tables; Hold: what is held, the wide hold then the narrow hold, release in arrival order, the bound on a hold (no account can lengthen it, <RT·code>INTERRUPT</RT·code> answers <RT·code>EINTR</RT·code>, server death answers <RT·code>ECONNABORTED</RT·code>).</li>
+                <li>Transfer: the request, the checks with their refusal names (<RT·code>attached</RT·code>, <RT·code>not_found</RT·code>, <RT·code>ownership</RT·code>, <RT·code>permission</RT·code>, <RT·code>link_outside</RT·code>, <RT·code>special_file</RT·code>, <RT·code>mount_point</RT·code>, <RT·code>immutable</RT·code>, <RT·code>collision</RT·code>, <RT·code>into_itself</RT·code>, <RT·code>space</RT·code>), links, owner and permission bits, the collision options refuse, replace, rename and merge, and the method in three recorded phases, staged, placed, committed then finished.</li>
+                <li>Record: the system record <RT·code>/var/lib/Account-Tree/Eanpi.sqlite3</RT·code> (to come with the integration) and the storage record <RT·code>record.sqlite3</RT·code> in each storage's transfer directory, their tables, and the order of writes between two storages.</li>
+                <li>Recovery: verify the disk against the record; undo before committed, finish after; otherwise wait for a person, who chooses complete, rollback or keep.</li>
+                <li>Control socket: <RT·code>/run/Eanpi/control.sock</RT·code>, root only, one JSON object a line, with the messages <RT·code>version</RT·code>, <RT·code>status</RT·code>, <RT·code>mount</RT·code>, <RT·code>unmount</RT·code>, <RT·code>transfer</RT·code>, <RT·code>cancel</RT·code>, <RT·code>storage_leaving</RT·code>, <RT·code>storage_gone</RT·code>, <RT·code>recover</RT·code> and <RT·code>stop</RT·code>.</li>
+                <li>Command: <RT·code>Eanpi_server</RT·code> and the client <RT·code>Eanpi</RT·code>.</li>
+                <li>Test: the units tested without a mount and the five Mount tests.</li>
+                <li>Pass 1 to Pass 6: what each pass delivered.</li>
+                <li>Order of work: the remaining steps, all in Account-Tree (see the chapter Integrating Eanpi into Account-Tree).</li>
+                <li>Decision made in this design: sixteen choices that differ from, or settle what was open in, Account-Tree's design, each "to be carried back into <RT·code>design_Account-Tree.html</RT·code>".</li>
+                <li>Left for later: homes served by Eanpi, the database account, keeping mounts across a server restart through systemd's descriptor store, shares and views served by the file system, one server per storage, <RT·code>Eanpi_install</RT·code> and a unit, cache timeouts above 0, undo after done, progress, detecting working directories.</li>
+              </ol>
+            </li>
+            <li>
+              <RT·code>document/design_test-sandbox.html</RT·code> (2026-12-16): how Eanpi's tests run under an account without root, following RT test culture. Fake first: the planner reads the system through a test argument, <RT·code>observe</RT·code>, and the control server takes the administrator's uid as an argument, so all but the Mount tests run anywhere. What is not faked: the kernel's side of FUSE, since pass 1's fake kernel was wrong about server death. That part goes through a Man-In-Grey gate, <RT·code>Eanpi_Test__Gate·Sandbox</RT·code>, whose Sandbox language makes mounts only in <RT·code>tester/scratchpad/sandbox/</RT·code>, makes temporary accounts whose names and uids the interpreter chooses (64 uids from 65600, at most a day old), starts stand-in processes under them, and clears everything. It covers the stand-in protocol (CBOR over a socket pair), the constraints written at install, the checks repeated at the moment of acting, Eanpi's <RT·code>fuse</RT·code> test argument, installing the gate with <RT·code>Eanpi_Test_install</RT·code>, and the open item that Man-In-Grey's <RT·code>install-gate</RT·code> cannot yet install a gate from another project.
+            </li>
+            <li>
+              <RT·code>document/introduction_Mosaic.html</RT·code>: a copy of Mosaic's, carried by pass 2 and put into sections by pass 4; see Mosaic.
+            </li>
+          </ol>
+        </RT·section>
+      </RT·section>
+
+      <RT·section>
+        <RT·name>Account-Tree</RT·name>
+
+        <RT·section>
+          <RT·name>Purpose and value</RT·name>
+          <p>
+            Account-Tree divides a person's work among Linux accounts arranged in a tree under root: a login account for each person, child accounts below it named with the middle dot (<RT·code>Thomas·Internet</RT·code>), entered from the parent without a password. A parent makes and removes children, enters them, moves files between them, opens a child's file with a program running under the child, shares by group, and routes sound between accounts through a patch panel. Every privileged action is a request: the program composes a journal in Account-Tree's request language and hands it to a setuid-root Man-In-Grey gate, whose guard checks it against the records and whose interpreter carries it out. There is no daemon and no <RT·code>sudo</RT·code>. Accounts live on storage, the system disk or an encrypted drive unlocked by a FIDO2 key, with a storage database that numbers its own uids; each system maps them to system uids and mounts each home at <RT·code>/home/&lt;account&gt;</RT·code> through an idmapped mount, so a drive carries its accounts from machine to machine.
+          </p>
+          <p>
+            Its value is container-grade separation from the kernel's ordinary account separation, at the cost of a home directory and an entry in <RT·code>/etc/passwd</RT·code>, with the structure and tools to live with many accounts. It is in daily use by its author at standard 5.0. Its weakest point is transfer: <RT·code>Transfer·Quiet.py</RT·code> freezes the two accounts' cgroups and ends attached processes, a design the remediation chapter sets aside; Eanpi is its replacement.
+          </p>
+        </RT·section>
+
+        <RT·section>
+          <RT·name>Document</RT·name>
+          <ol>
+            <li>
+              <RT·code>README.md</RT·code>: the project's introduction for GitHub. The account tree and naming; what a parent does; how a request is decided; the two databases and idmapped mounts; sound, buses and the gasket; removable storage; requirements (systemd, kernel 5.12 or later, Python with <RT·code>cbor2</RT·code>, GTK 4, PipeWire, Man-In-Grey); install with Man-In-Grey cloned beside it; the administrator's first steps; the documents; the state of the project. It still describes transfer as a reader under one account and a writer under the other.
+            </li>
+            <li>
+              <RT·code>document/design_Account-Tree.html</RT·code> (2026-12-14), the Account-Tree 5.0 Design, the main document. Ontology (why SubU and MasU were retired for person, account and tree terms); account names and their rules; storage and system (layout under <RT·code>home/Account-Tree</RT·code>, copies and branches told apart by hash-chain heads as new, forward, backwards, sideways or unrelated, database uids counting down from 1999999999, the system map); the two databases with their tables and hash chain; same account; requests (no server, the request gate, the planned database account, record gate and administrator's gate, the request language, a request's course, giving out a uid, the answer check, partial failure); limits; mounts (idmapped mounts made with <RT·code>open_tree</RT·code> and <RT·code>mount_setattr</RT·code>, attach, plug and unplug, mount points); login and entering; shares; Transfer issues, 34 numbered hazards of a naive transfer and the limits of idmapped mounts; Transfer hazard remediation, the requirement (hold, not refuse; refuse when attached; bounded; the login account can be a party; each side's rights), the means examined and why each fell short (freezing, fanotify, read-only mounts, staging by exchange, leases, <RT·code>fsfreeze</RT·code>, btrfs snapshots, a file system per account), the two ways to a hold per mount, and the decision of 2026-12-14 for Account-Tree's own FUSE file system; sound in brief; programs and modules, and the files window; state of the code; open questions; road map to standards 6.0 (keys, deduplication, deep freeze) and 7.0 (integration, property file system).
+            </li>
+            <li>
+              <RT·code>document/design_audio.html</RT·code> (2026-11-19), the 5.0 Audio Design: grants, grant switches, permits with three-state marks, buses with gather and broadcast ends, input weights and broadcast strengths, the gasket (two unchanging nodes per account), how sound moves between the hub and an account through FIFOs, the router and its five-second awareness reports, the records, requests and window, and a long State of the code recording what was built pass by pass, through pass 52, and what was found on Turbinia.
+            </li>
+            <li>
+              <RT·code>document/design_SubU.html</RT·code> (2026-10-16), SubU 5.0 Design: the same design in its earlier terms (users, master user, SubU), with a server in place of the gate and views in place of transfer. Kept for history.
+            </li>
+            <li>
+              <RT·code>document/doc_1.html</RT·code> (2026-03-02) and <RT·code>doc_2.html</RT·code> (2026-03-03), "Subu User Containers": the earliest design, with underscore-separated names, the file system dilemma of nested homes and ACL masks, and the dual-layer architecture that led to flat homes and views. <RT·code>doc_2</RT·code> is the later revision; it drops <RT·code>doc_1</RT·code>'s section on hardware access and audio seating.
+            </li>
+            <li>
+              <RT·code>document/mail_design.html</RT·code> (2026-11-23), ReasoningTechnology Mail Design: Postfix and Dovecot receiving, SMTP2GO sending, the DNS records, setting up Travis's mailbox in Thunderbird, and future directions. It concerns the mail system, not Account-Tree.
+            </li>
+            <li>
+              <RT·code>document/design.txt</RT·code>: four early objectives (account tree, transfer with ownership change, shared configuration, root-installed software) and a fragment on per-account overlay mounts.
+            </li>
+            <li>
+              <RT·code>document/file_transfer.txt</RT·code>: an earlier draft of the transfer hazard list, 36 numbered hazards including six on freezing and authority, followed by notes reaching toward the remediation: that a late access and an early one cannot be told apart, that staging alone is not transactional, and a fanotify plan.
+            </li>
+            <li>
+              <RT·code>document/install.org</RT·code>: the start of notes on unlocking and mounting a LUKS device at boot through <RT·code>/etc/crypttab</RT·code> and <RT·code>/etc/fstab</RT·code>; unfinished.
+            </li>
+            <li>
+              <RT·code>document/screenshot_window_Thomas.png</RT·code>, <RT·code>screenshot_patch_panel.png</RT·code> and <RT·code>SubU_window_Thomas_developer.png</RT·code>: the main window, the patch panel, and an older SubU window.
+            </li>
+            <li>
+              <RT·code>developer/document/issue_password-authority.md</RT·code> (2026-11-22): found when the drive Eagle was introduced to Turbinia. One path that makes system accounts did not take the storage's password, and unplug then wrote the locked password back to the storage. The decision: the storage database is the authority for a login account's password, written when the password changes (a PAM hook, or <RT·code>Account-Tree account &lt;account&gt; passwd</RT·code>), never at unplug, and never a locked hash over a usable one. With the fix, repair, and tests.
+            </li>
+            <li>
+              <RT·code>developer/document/manager.org</RT·code> (2025-11-03): the Subu Manager specification, an earlier direction with network namespaces, WireGuard interfaces and eBPF routing per account, and an SQLite <RT·code>subu.db</RT·code>.
+            </li>
+            <li>
+              <RT·code>developer/document/notes.txt</RT·code>: the module list of that earlier manager. <RT·code>2025-01-03_notes.txt</RT·code> is empty.
+            </li>
+            <li>
+              <RT·code>tester/document/workflow.org</RT·code>, <RT·code>spec.txt</RT·code>, <RT·code>notes.txt</RT·code> and <RT·code>commands.txt</RT·code>: a proposal for tester commands and branches (<RT·code>core_tester_branch</RT·code>, <RT·code>release_tester_&lt;major&gt;</RT·code>, the tester publishing releases). Harmony's current release process, in which the administrator releases on the product manager's word, replaced it.
+            </li>
+            <li>
+              <RT·code>developer/authored/deprecated/</RT·code>: documents of the WireGuard and DNS era: a per-account Unbound DNS bundle, the WireGuard tunnel client's user and reference manuals, remote mounting of master users, a C start on the commands, and installation notes.
+            </li>
+          </ol>
+        </RT·section>
+      </RT·section>
+
+      <RT·section>
+        <RT·name>Integrating Eanpi into Account-Tree</RT·name>
+        <p>
+          What the documents say about the integration, with what was found in the code where it bears on it.
+        </p>
+
+        <RT·section>
+          <RT·name>Reading order</RT·name>
+          <ol>
+            <li>Account-Tree's <RT·code>README.md</RT·code>.</li>
+            <li>In <RT·code>design_Account-Tree.html</RT·code>: Storage and system, Database, Request, Mount, Transfer issues and Transfer hazard remediation, as Eanpi's design asks, then State of the code.</li>
+            <li><RT·code>design_Eanpi.html</RT·code>, in full, then <RT·code>design_test-sandbox.html</RT·code>.</li>
+            <li>Harmony's <RT·code>handing-over-work_numbered-pass.html</RT·code> and <RT·code>writing_installer.html</RT·code>, and RT-Style's <RT·code>naming.html</RT·code>.</li>
+          </ol>
+        </RT·section>
+
+        <RT·section>
+          <RT·name>The work Eanpi's design gives</RT·name>
+          <p>
+            Eanpi's Order of work puts everything after pass 5 in Account-Tree:
+          </p>
+          <ol>
+            <li>The system record, <RT·code>/var/lib/Account-Tree/Eanpi.sqlite3</RT·code>, with its tables <RT·code>transfer</RT·code>, <RT·code>transfer_item</RT·code>, <RT·code>transfer_log</RT·code> and <RT·code>transfer_result</RT·code>; the transfer's row is made by Account-Tree's interpreter when it is queued, and from then on the server is given the id alone.</li>
+            <li>The transfer request through Account-Tree's gate: the guard decides authority from the tree, the interpreter, under root, calls <RT·code>Control.py</RT·code>'s client functions.</li>
+            <li>The queue and cancel in the window.</li>
+            <li>Plug and unplug calling the server: <RT·code>storage_leaving</RT·code> before unmounting the homes, <RT·code>storage_gone</RT·code> when the drive was pulled; attach passing the continuity it found (new, forward, backwards, sideways, unrelated) to each <RT·code>mount</RT·code>.</li>
+            <li>A <RT·code>File system recover</RT·code> panel, through the gate, offering complete, rollback or keep for a transfer waiting for a person.</li>
+            <li>The server's install and a systemd unit that starts it before Account-Tree attaches storage.</li>
+            <li>A switch for each storage, in the system database, choosing idmapped mounts or Eanpi for its homes, so a storage can be put back; rolled out to the test storage first, then the child accounts of a storage in use, then its login account.</li>
+            <li>Then homes served by Eanpi in place of the idmapped mounts.</li>
+          </ol>
+        </RT·section>
+
+        <RT·section>
+          <RT·name>Where the two designs disagree</RT·name>
+          <p>
+            Account-Tree's chapter The Account-Tree file system was written before Eanpi's design and still states the earlier choices. Eanpi's chapter Decision made in this design lists the replacements to carry back. Among them:
+          </p>
+          <ol>
+            <li>Account-Tree says each operation runs with the caller's uid through <RT·code>setfsuid</RT·code>; Eanpi has the kernel check permission through <RT·code>default_permissions</RT·code> and the server act under root, confined by its resolution rules, because files on disk carry database uids and a thread with the caller's uid would lack the caller's supplementary groups.</li>
+            <li>Account-Tree says the server invalidates the kernel's cache after a transfer; Eanpi sets every timeout to 0 and turns the writeback cache off, so no invalidation is needed.</li>
+            <li>Account-Tree speaks of a journal kept in the database; Eanpi keeps a system record and a storage record on each storage, and the journal is a log table.</li>
+            <li>Account-Tree leaves open one server or one per storage, the owner on disk, the writeback cache, the policies for links and special files, and the server's name; Eanpi settles each: one server, database uids on disk, no writeback cache, links carried and never followed, a hard link outside the group or a special file refuses the transfer, <RT·code>Eanpi_server</RT·code>.</li>
+            <li>Account-Tree's Program and module still lists the server as "its name not yet chosen" and the transfer modules <RT·code>Transfer·Journal.py</RT·code>, <RT·code>Transfer·Place.py</RT·code> and <RT·code>Transfer·Quiet.py</RT·code>.</li>
+            <li>Eanpi's design names Account-Tree's <RT·code>File transfer</RT·code> window; Account-Tree's design calls it the files window.</li>
+          </ol>
+        </RT·section>
+
+        <RT·section>
+          <RT·name>Found in the code</RT·name>
+          <ol>
+            <li>Module names collide. <RT·code>Kernel.py</RT·code>, <RT·code>Transfer.py</RT·code> and <RT·code>Version.py</RT·code> exist in both <RT·code>Account_Tree.copy</RT·code> and <RT·code>Eanpi.copy</RT·code>, with different contents, and Eanpi's modules import each other by bare name (<RT·code>import Kernel</RT·code>, seven times). With both directories on one import path, whichever comes first supplies <RT·code>Kernel</RT·code> to both programs. How Account-Tree's interpreter is to import <RT·code>Control.py</RT·code> needs settling before the first integration pass: as a package, through a separate path, or after Account-Tree's own <RT·code>Transfer.py</RT·code> is retired. <RT·code>Transfer.py</RT·code> in Account-Tree also holds <RT·code>file_delete</RT·code>, which is to survive the change.</li>
+            <li>Account-Tree has no link to Eanpi yet. <RT·code>shared/project-dependency</RT·code> has <RT·code>Man-In-Grey.init</RT·code>, <RT·code>Mosaic.init</RT·code>, <RT·code>Python.init</RT·code> and <RT·code>Java.init</RT·code>; an <RT·code>Eanpi.init</RT·code> linking <RT·code>project/Eanpi/consumer</RT·code> follows the pattern of <RT·code>how-to_add-project-dependency.html</RT·code>.</li>
+            <li>Account-Tree's interpreter runs under root, so by <RT·code>writing_installer.html</RT·code> the Eanpi modules it imports, and <RT·code>Eanpi_server</RT·code>, are to be installed, root's, and run from there, not from a checkout. <RT·code>Account-Tree_install</RT·code> installs from a manifest under <RT·code>/usr/local/lib/Account-Tree</RT·code>; Eanpi has no installer yet.</li>
+            <li>No code in Account-Tree names Eanpi. Its homes are idmapped mounts, and its transfer is still the freezing design.</li>
+            <li>Account-Tree has no tests of its own: <RT·code>tester/authored</RT·code> holds only the skeleton's <RT·code>ExampleGreet_0</RT·code>. Eanpi has seventeen test modules, and the <RT·code>Eanpi_Test</RT·code> gate for those needing mounts, installed for the tester's account with <RT·code>Eanpi_Test_install</RT·code>.</li>
+            <li>Each project keeps its own pass mark: Eanpi at pass 6, Account-Tree at pass 54. Account-Tree's <RT·code>shared/tool/version</RT·code> still prints <RT·code>SubU v4.0</RT·code> rather than reading <RT·code>Version.py</RT·code>, as Eanpi's does.</li>
+          </ol>
+        </RT·section>
+
+        <RT·section>
+          <RT·name>Left for later that bears on the integration</RT·name>
+          <ol>
+            <li>The database account and record gate: until built, the Eanpi server opens storage records under root, as Account-Tree's interpreter opens its databases.</li>
+            <li>Keeping mounts across a server restart: until then, a restart gives every program with a file open on a home <RT·code>ENOTCONN</RT·code>, and Account-Tree mounts the homes again.</li>
+            <li>Working directories are not detected: a process whose working directory is moved away finds it gone.</li>
+            <li>Man-In-Grey's <RT·code>install-gate</RT·code> cannot install a gate built in another project, so each project installs its own.</li>
+          </ol>
+        </RT·section>
+      </RT·section>
+
+      <RT·section>
+        <RT·name>Housekeeping</RT·name>
+        <p>
+          Inconsistencies found while reading, apart from those in the chapter before.
+        </p>
+        <ol>
+          <li>Eanpi's <RT·code>README.md</RT·code> is Harmony's, from an older Harmony with the branch name <RT·code>core-developer_branch</RT·code>.</li>
+          <li>Harmony's <RT·code>README.md</RT·code> gives the manual bootstrap that <RT·code>new-project</RT·code> replaced.</li>
+          <li>RT-Style's <RT·code>README.md</RT·code> shows tags with a hyphen and a version of v5.3; the engine is v7.0.1 and uses the middle dot.</li>
+          <li>Skeleton drift: Harmony is v3.5.7; Account-Tree, Eanpi and Mosaic carry v3.5.6, and RT-Style v3.5.5, whose version line still has the older time format (<RT·code>2026-12-15 14:20:00Z</RT·code>). None of the four has <RT·code>RT-Style_heading_to_section</RT·code> or the newer <RT·code>introduction_Harmony.html</RT·code>. The four have an administrator tool Harmony lacks, <RT·code>Account-Tree_directory_rename</RT·code>.</li>
+          <li>Documents still divided by heading tags, so left out of section numbering and the table of contents: in Mosaic, <RT·code>introduction_Mosaic.html</RT·code>, <RT·code>writing_test.html</RT·code>, <RT·code>introduction_structured-testing.html</RT·code>, <RT·code>build.html</RT·code> and <RT·code>test_all.html</RT·code>; in Account-Tree, <RT·code>design_Account-Tree.html</RT·code>, <RT·code>design_audio.html</RT·code>, <RT·code>design_SubU.html</RT·code>, <RT·code>doc_1.html</RT·code> and <RT·code>doc_2.html</RT·code>.</li>
+          <li>The two copies of <RT·code>introduction_Mosaic.html</RT·code> have diverged in both directions, as noted under Mosaic.</li>
+          <li>Account-Tree's README lists its documents without <RT·code>mail_design.html</RT·code>, which concerns the mail system and has no evident place in Account-Tree.</li>
+          <li>Account-Tree's <RT·code>tester/document/</RT·code> files describe a tester-driven release workflow that Harmony's <RT·code>how-to_release.html</RT·code> superseded.</li>
+          <li>RT-Style's <RT·code>ontology.org</RT·code> describes directories Harmony no longer has, and Mosaic's <RT·code>todo.txt</RT·code> refers to a <RT·code>resource</RT·code> project and a <RT·code>bespoke</RT·code> directory from before Harmony.</li>
+          <li>Account-Tree's <RT·code>developer/document/2025-01-03_notes.txt</RT·code> is empty.</li>
+          <li>The Mosaic archive was uploaded twice; the two are identical.</li>
+        </ol>
+      </RT·section>
+
+    </RT·article>
+  </body>
+</html>
