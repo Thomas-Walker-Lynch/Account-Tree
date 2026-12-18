@@ -35,7 +35,7 @@ to be of the same installation; when they differ, the guard refuses the
 journal as composed against another definition.
 """
 
-import os ,re ,sys ,tempfile
+import os ,re ,sys ,tempfile ,threading
 from pathlib import Path
 
 DIRPA__HERE = Path(__file__).resolve().parent
@@ -94,16 +94,23 @@ def is__updated():
 UPDATED = ("Account-Tree was installed again after this program started, and the request gate now takes requests"
            " in another form; start the program again")
 
+LOCK__ADMIT = threading.Lock()
+
 def admit__quiet(journal_bytes):
   """
   Invoke the request gate with the journal, keeping what the gate, the guard
   and the interpreter write off the person's terminal: it goes to the system
   log anyway, and is handed back to be shown when the request fails.
   Returns (status ,result ,list__fd ,output).
+
+  Descriptors 1 and 2 belong to the whole process, so one request at a time
+  redirects them: a window or router asking from two threads at once would
+  otherwise leave each restoring the other's redirection, and the process
+  writing into a file already let go.
   """
   if not FPA__GATE__REQUEST.is_file():
     raise RequestError(f"the request gate is not installed at {FPA__GATE__REQUEST}; run Account-Tree_install")
-  with tempfile.TemporaryFile() as output:
+  with LOCK__ADMIT ,tempfile.TemporaryFile() as output:
     sys.stdout.flush(); sys.stderr.flush()
     saved = os.dup(1) ,os.dup(2)
     os.dup2(output.fileno() ,1); os.dup2(output.fileno() ,2)
@@ -356,8 +363,7 @@ def sound_route_show():
   "Ask what this account's router is to do; the route value of Request·Language.py. Raises RequestError."
   return request("the request to show the route" ,"sound_route_show" ,[] ,"route")[0]
 
-FILE_OPTION__DEFAULT = {"exist": "refuse" ,"merge": "skip" ,"is__move": False
-                        ,"is__outside_link": False ,"is__setuid": False ,"quiet": "freeze"}
+FILE_OPTION__DEFAULT = {"exist": "refuse" ,"merge": "skip" ,"is__move": False}
 
 def file_list(account_name ,path):
   """

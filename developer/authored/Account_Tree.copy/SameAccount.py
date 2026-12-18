@@ -26,6 +26,7 @@ from pathlib import Path
 
 import Database
 import Kernel
+import FileSystem
 import AccountsService
 from AccountsService import AccountsServiceError
 from Common import SEPARATOR ,DIRPA__HOME ,act ,host_name ,valid_name ,dirp__storage__problem ,dirpa__Account_Tree ,delete_mount_point
@@ -127,14 +128,35 @@ def mount_target(row):
 
 def is__mounted_from(dirp__target ,dirp__source):
   """
-  Whether target is a mount of source: the root of a bind mount is the source
-  directory itself, so the two have the same device and inode.
+  Whether target is a mount of the home source: served from it by Eanpi, or a
+  bind mount of it, as the idmapped homes of Account-Tree before Eanpi were.
   """
-  try:
-    a ,b = os.stat(dirp__target) ,os.stat(dirp__source)
-  except OSError:
-    return False
-  return Kernel.is__mount_point(dirp__target) and (a.st_dev ,a.st_ino) == (b.st_dev ,b.st_ino)
+  return FileSystem.is__served(dirp__target ,dirp__source) or FileSystem.is__bind_mount_of(dirp__target ,dirp__source)
+
+def is__home_mounted(dirp__target ,dirp__source):
+  """
+  Whether a mount of the home source is at target for detach or deallocation
+  to end: one served from it by Eanpi, a bind mount of it left by Account-Tree
+  before Eanpi, or a dead Eanpi mount, left by a server that stopped. The
+  store of a dead mount cannot be read back, but target is the mount point
+  /home/<system account> of the account the caller is ending, so the mount
+  there is that account's.
+  """
+  return is__mounted_from(dirp__target ,dirp__source) or FileSystem.is__dead_mount(dirp__target)
+
+def home__unmount(dirp__target ,dirp__source):
+  """
+  End the mount of the home source at target: through the server when it
+  serves it; a dead Eanpi mount, lazily, as nothing answers on it; and
+  otherwise, for an idmapped mount left by Account-Tree before Eanpi, by
+  unmounting it directly.
+  """
+  if FileSystem.is__served(dirp__target ,dirp__source):
+    FileSystem.home__unmount(dirp__target)
+  elif FileSystem.is__dead_mount(dirp__target):
+    Kernel.check(Kernel.LIBC.umount2(os.fsencode(str(dirp__target)) ,Kernel.MNT_DETACH) ,f"umount2 {dirp__target}")
+  else:
+    Kernel.home__unmount(dirp__target)
 
 def head_seen__record(system_db ,storage_db ,event ,continuity ,preview):
   """
@@ -186,7 +208,7 @@ def home__mount__if_attached(system_db ,storage_db ,dirpa__Account_Tree_ ,system
     log.line("kept" ,f"{DIRPA__HOME / system_account__name}" ,"not mounted: the storage is not attached here; attach mounts it")
     return
   if preview:
-    log.line("mounted" ,f"{DIRPA__HOME / system_account__name}" ,"idmapped, once mapped, as the storage is attached here")
+    log.line("mounted" ,f"{DIRPA__HOME / system_account__name}" ,"served by Eanpi, once mapped, as the storage is attached here")
     return
   row = system_db.row("SELECT * FROM system_map WHERE system_account__name = ? AND state = 'in use'" ,(system_account__name,))
   if row is None: return
@@ -323,8 +345,8 @@ def same_account__end(row ,system_db ,dirp__Account_Tree ,storage_account__name 
     return True
   dirpa__target ,entry = mount_target(row)
   dirp__source = Database.dirp__account_data(dirp__Account_Tree) / storage_account__name
-  if is__mounted_from(dirpa__target ,dirp__source):
-    if not act(log ,preview ,str(dirpa__target) ,Kernel.home__unmount ,dirpa__target):
+  if is__home_mounted(dirpa__target ,dirp__source):
+    if not act(log ,preview ,str(dirpa__target) ,home__unmount ,dirpa__target ,dirp__source):
       log.line("stopped" ,name ,"the home could not be unmounted; nothing further was changed")
       return False
     log.line("unmounted" ,str(dirpa__target))

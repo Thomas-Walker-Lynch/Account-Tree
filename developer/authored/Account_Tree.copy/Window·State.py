@@ -15,8 +15,11 @@ account, so the account owns the file. It holds:
                  main one closed; they open again with it
   file_pane      the account and directory each panel of the files window
                  showed: side 0 the source, 1 the destination
-  file_option    the choices of the files window: what to do with an item
-                 that exists, merge's choice, and the three check boxes
+  transfer_option
+                 the choices of the files window: what to do with an item
+                 that exists, and merge's choice. It replaces file_option,
+                 whose three check boxes went with the transfer Eanpi
+                 replaced; that table is dropped
 
 A database that cannot be opened, as on a home not mounted, leaves the
 window without its memory and nothing else: is__open says so, and every
@@ -51,13 +54,11 @@ CREATE TABLE IF NOT EXISTS file_pane(
   side INTEGER PRIMARY KEY,
   account TEXT NOT NULL,
   path TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS file_option(
+DROP TABLE IF EXISTS file_option;
+CREATE TABLE IF NOT EXISTS transfer_option(
   id INTEGER PRIMARY KEY CHECK (id = 1),
   exist TEXT NOT NULL,
-  merge TEXT NOT NULL,
-  is__outside_link INTEGER NOT NULL,
-  is__setuid INTEGER NOT NULL,
-  is__quiet INTEGER NOT NULL);
+  merge TEXT NOT NULL);
 """
 
 def now():
@@ -169,14 +170,13 @@ class WindowState:
                " ON CONFLICT(side) DO UPDATE SET account = excluded.account ,path = excluded.path" ,side ,account ,path)
 
   def option__of(self):
-    "{exist ,merge ,is__outside_link ,is__setuid ,is__quiet}, or None"
-    list__row = self.rows("SELECT exist ,merge ,is__outside_link ,is__setuid ,is__quiet FROM file_option WHERE id = 1")
+    "{exist ,merge}, or None"
+    list__row = self.rows("SELECT exist ,merge FROM transfer_option WHERE id = 1")
     if not list__row: return None
-    exist ,merge ,outside ,setuid ,quiet = list__row[0]
-    return {"exist": exist ,"merge": merge ,"is__outside_link": bool(outside) ,"is__setuid": bool(setuid) ,"is__quiet": bool(quiet)}
+    exist ,merge = list__row[0]
+    return {"exist": exist ,"merge": merge}
 
   def option__set(self ,option):
-    self.write("INSERT INTO file_option(id ,exist ,merge ,is__outside_link ,is__setuid ,is__quiet) VALUES (1 ,? ,? ,? ,? ,?)"
+    self.write("INSERT INTO transfer_option(id ,exist ,merge) VALUES (1 ,? ,?)"
                " ON CONFLICT(id) DO UPDATE SET exist = excluded.exist ,merge = excluded.merge"
-               " ,is__outside_link = excluded.is__outside_link ,is__setuid = excluded.is__setuid ,is__quiet = excluded.is__quiet"
-               ,option["exist"] ,option["merge"] ,int(option["is__outside_link"]) ,int(option["is__setuid"]) ,int(option["is__quiet"]))
+               ,option["exist"] ,option["merge"])

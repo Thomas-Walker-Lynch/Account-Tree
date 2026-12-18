@@ -14,6 +14,10 @@ carries the mark; a file of the same name without it belongs to someone else,
 and is reported and left alone. This is the rule the installer is to follow
 for all system configuration.
 
+The Eanpi server, Account-Tree_Eanpi.service, serves every home. It is
+started at boot before logins are allowed, and stopped only after the
+sessions are; the units that plug and unplug storage require it.
+
 How a plug reaches Account-Tree. udev runs the rules when a device appears.
 
   A FIDO2 key, a hidraw device that systemd's 60-fido-id.rules marks
@@ -50,6 +54,7 @@ MARK = "# made by Account-Tree; Account-Tree_admin system configure replaces thi
 DIRPA__UNIT = Path("/etc/systemd/system")
 DIRPA__USER_UNIT = Path("/etc/systemd/user")
 UNIT__ROUTER = "Account-Tree_router.service"
+UNIT__EANPI = "Account-Tree_Eanpi.service"
 FPA__RULE = Path("/etc/udev/rules.d/90-Account-Tree.rules")
 FPA__TRUE = "/usr/bin/true"
 
@@ -77,17 +82,46 @@ def path_changer(filep__checked):
       return f"{q} can be written by its group or by others"
   return None
 
+def fpa__Eanpi_server():
+  "the Eanpi_server the unit is to run: the one installed beside this module"
+  import FileSystem
+  return Path(os.path.realpath(FileSystem.dirpa__Eanpi() / "Eanpi_server"))
+
 def quoted(filep__quoted):
   return '"' + str(filep__quoted).replace("%" ,"%%") + '"'
 
 def unit_text():
   admin = quoted(fpa__admin())
+  server = quoted(fpa__Eanpi_server())
   return {
+    UNIT__EANPI: f"""{MARK}
+[Unit]
+Description=Eanpi, the file system that serves the homes of Account-Tree's accounts
+# up before logins are allowed, and stopped only after the sessions are,
+# since every home is served by it
+After=local-fs.target
+Before=systemd-user-sessions.service display-manager.service
+
+[Service]
+Type=exec
+# isolated: neither PYTHONPATH nor the script's directory reaches the import
+# path; Eanpi_server puts its own directory there
+ExecStart=/usr/bin/python3 -IB {server} run
+# SIGTERM stops it once a transfer running is done or undone
+TimeoutStopSec=600
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+""",
     "Account-Tree_plug@.service": f"""{MARK}
 [Unit]
 Description=Account-Tree storage on /dev/%i
 BindsTo=dev-%i.device
 After=dev-%i.device
+# the homes are mounted by the Eanpi server, and unplug has it end them
+Requires={UNIT__EANPI}
+After={UNIT__EANPI}
 
 [Service]
 Type=oneshot
@@ -102,6 +136,9 @@ ExecStop={admin} storage unplug /dev/%i
 Description=Account-Tree key on /dev/%i
 BindsTo=dev-%i.device
 After=dev-%i.device
+# its stop unplugs, which has the Eanpi server end the homes' mounts
+Wants={UNIT__EANPI}
+After={UNIT__EANPI}
 
 [Service]
 Type=oneshot
@@ -112,6 +149,8 @@ ExecStop={admin} storage unplug key /dev/%i
     "Account-Tree_key-arrive.service": f"""{MARK}
 [Unit]
 Description=Account-Tree plug of storage waiting for a key
+Requires={UNIT__EANPI}
+After={UNIT__EANPI}
 
 [Service]
 Type=oneshot
@@ -266,10 +305,20 @@ def configure(log ,preview):
              " installed where only root can change it, whoever can change it can act as root")
   if not DIRPA__UNIT.is_dir():
     log.error(str(DIRPA__UNIT) ,"no such directory; is this system run by systemd?"); return
+  server = fpa__Eanpi_server()
+  if not server.is_file():
+    log.error(str(server) ,"no Eanpi server here; Account-Tree_install installs it with Account-Tree"); return
+  problem = path_changer(server)
+  if problem:
+    log.line("warning" ,str(server) ,f"the unit runs this program under root, but {problem}")
   for name ,text in unit_text().items():
     file__write(DIRPA__UNIT / name ,text ,log ,preview)
   if run_logged(log ,preview ,"systemd" ,["systemctl" ,"daemon-reload"]):
     log.line("reloaded" ,"systemd units")
+  # the server is started now, and at every boot; a server already running
+  # keeps running, as stopping it would end every home's mount
+  if run_logged(log ,preview ,"systemd" ,["systemctl" ,"enable" ,"--now" ,UNIT__EANPI]):
+    log.line("enabled" ,UNIT__EANPI ,"running, and started at every boot before logins")
   if user_unit__write(log ,preview):
     user_unit__start(log ,preview)
   if not rule__write(system_db ,log ,preview): return

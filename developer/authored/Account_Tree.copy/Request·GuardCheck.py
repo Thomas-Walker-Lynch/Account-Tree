@@ -17,11 +17,10 @@ the definition in Request·Language.py. They are LIST__CHECK:
                and the storage databases: the asking account is an account
                a person uses, kept by Account-Tree; and for each request:
                  enter                the account is below it, active, and
-                 window_open          has its home mounted, and no transfer
-                 file_open            holds it
+                 window_open          has its home mounted
+                 file_open
                  file_list            each account is the asking account or
-                 file_copy            below it, active, with its home mounted;
-                                      for a copy, no transfer holds either
+                 file_copy            below it, active, with its home mounted
                  make_child_account   the parent is the asking account or
                                       below it, and active; the name is free;
                                       the limits of the parent and of each
@@ -31,10 +30,8 @@ the definition in Request·Language.py. They are LIST__CHECK:
                  file_share           the sharing account and each member are
                  file_unshare         the asking account or below it, the
                                       sharing account with its home mounted
-                                      and held by no transfer
                  file_delete          the account is the asking account or
-                                      below it, with its home mounted and held
-                                      by no transfer
+                                      below it, with its home mounted
                  share_with           the sharing account and each member
                  share_remove         are the asking account or below it, on
                                       one storage, and no member is the
@@ -129,8 +126,6 @@ def file_option__problem(option):
     list__problem.append(f"exist {clean(repr(option['exist']))} is none of {', '.join(Transfer.LIST__EXIST)}")
   if option["merge"] not in Transfer.LIST__MERGE:
     list__problem.append(f"merge {clean(repr(option['merge']))} is none of {', '.join(Transfer.LIST__MERGE)}")
-  if option["quiet"] not in Transfer.LIST__QUIET:
-    list__problem.append(f"quiet {clean(repr(option['quiet']))} is none of {', '.join(Transfer.LIST__QUIET)}")
   return list__problem
 
 def display__problem(display):
@@ -331,14 +326,11 @@ def check_record(list__instruction_view ,data ,constraint ,gate_invoking_account
       value = literal(view)
       if view.operation in ("enter" ,"window_open" ,"file_open"):
         list__problem += [at + p for p in record.account__below(system_db ,gate_invoking_account ,value[0])]
-        list__problem += [at + p for p in hold__problem(value[0])]
       elif view.operation in ("file_list" ,"file_copy"):
         list__name = [value[0]] if view.operation == "file_list" else [value[0] ,value[2]]
         for name in dict.fromkeys(list__name):
           if name != gate_invoking_account:
             list__problem += [at + p for p in record.account__below(system_db ,gate_invoking_account ,name)]
-          if view.operation == "file_copy":
-            list__problem += [at + p for p in hold__problem(name)]
       elif view.operation == "make_child_account":
         list__problem += [at + p for p in record.child_account__make__problem(system_db ,gate_invoking_account ,value[0])]
       elif view.operation == "deallocate":
@@ -356,7 +348,6 @@ def check_record(list__instruction_view ,data ,constraint ,gate_invoking_account
         account_name = value[0]
         if account_name != gate_invoking_account:
           list__problem += [at + p for p in record.account__below(system_db ,gate_invoking_account ,account_name)]
-        list__problem += [at + p for p in hold__problem(account_name)]
         for member in (value[2] if view.operation == "file_share" else []):
           if member == gate_invoking_account: continue
           list__problem += [at + p for p in record.account__below(system_db ,gate_invoking_account ,member
@@ -375,13 +366,6 @@ def check_record(list__instruction_view ,data ,constraint ,gate_invoking_account
     return list__problem
   finally:
     system_db.close()
-
-def hold__problem(name):
-  "a transfer holds the account: it is not entered, opened, or in a second transfer until the first ends"
-  holder = Transfer.lock__holder(name)
-  if holder is None:
-    return []
-  return [f"{name} is held by a transfer, process {holder}, until it ends"]
 
 def sound__problem(system_db ,asking ,operation ,value):
   """

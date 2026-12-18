@@ -125,9 +125,10 @@ who asked and what the account tree allows. A journal holds one request.
   file_copy(account_name ,list__file_path ,account_name ,file_path ,file_option)
                        copy, or with file_option's is__move move, the items of
                        the first account into the directory file_path of the
-                       second, each read under the first and made under the
-                       second; both accounts are the asking account or below
-                       it. See Transfer.py for the options
+                       second, made by Eanpi's server as one transfer that
+                       appears to happen at one instant; both accounts are
+                       the asking account or below it, and the paths are in
+                       their homes. See Transfer.py for the options
   file_share(account_name ,list__file_path ,list__account_name)
                        share account_name with each account of the list, as
                        share_with does, and open each item of account_name's
@@ -199,8 +200,7 @@ DEFINITION = {
     ,["list__sound_health" ,["list" ,"sound_health"]]
     ,["file_path" ,"text"]
     ,["list__file_path" ,["list" ,"text"]]
-    ,["file_option" ,["dictionary" ,["exist" ,"text"] ,["merge" ,"text"] ,["is__move" ,"boolean"]
-                      ,["is__outside_link" ,"boolean"] ,["is__setuid" ,"boolean"] ,["quiet" ,"text"]]]
+    ,["file_option" ,["dictionary" ,["exist" ,"text"] ,["merge" ,"text"] ,["is__move" ,"boolean"]]]
     ,["file_entry" ,["dictionary" ,["name" ,"text"] ,["kind" ,"text"] ,["size" ,"integer"] ,["mtime" ,"integer"]
                      ,["mode" ,"integer"] ,["link" ,"text"]]]
     ,["file_listing" ,["dictionary" ,["path" ,"text"] ,["list__entry" ,["list" ,"file_entry"]]]]

@@ -138,7 +138,7 @@ def child__make(parent ,short_name ,log ,preview):
     Storage.account__make(dirpa__root ,name ,None ,parent ,True ,log ,preview)
     if log.count_of__error > count_of__error: return None
     if preview:
-      log.line("mounted" ,f"/home/{name}" ,"idmapped, once made")
+      log.line("mounted" ,f"/home/{name}" ,"served by Eanpi, once made")
       return {"name": name ,"database_uid": 0 ,"system_uid": 0}
 
     row = system_db.row("SELECT * FROM system_map WHERE system_account__name = ? AND state = 'in use'" ,(name,))

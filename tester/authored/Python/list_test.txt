@@ -8,3 +8,4 @@
 # the tools or the Mosaic link, not in the project.
 ExampleGreet_0
 # The project's tests follow.
+Transfer_0

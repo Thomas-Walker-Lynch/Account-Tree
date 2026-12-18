@@ -46,7 +46,9 @@ locking leaves the bus and comes back; with Account-Tree its inactivity
 lockout is set to 0, which turns it off.
 
 Unplug ends the processes of its accounts, so that nothing more is written,
-then writes out what the kernel holds for the storage, unmounts, locks and
+has the Eanpi server undo any transfer involving the storage and end the
+mounts of its homes, then writes out what the kernel holds for the storage,
+unmounts, locks and
 powers the drive off. The drive's light going out says it is safe to pull,
 with nothing that reached the kernel lost; how long that takes depends on how
 much the kernel held. Pulled sooner, the file system's journal keeps it whole,
@@ -66,6 +68,7 @@ from pathlib import Path
 import Database
 from Database import DatabaseError
 import Kernel
+import FileSystem
 import AccountsService
 from AccountsService import AccountsServiceError
 from Common import SEPARATOR ,act ,dirp__storage__problem ,dirpa__Account_Tree
@@ -749,7 +752,13 @@ def unplug_locked(spec ,log ,preview):
   if Kernel.is__mount_point(dirpa__mount):
     holder__end(dirpa__mount ,name ,log ,preview)
 
-  # 2. unmount their homes, and record the detach while the storage can be read
+  # 2. the Eanpi server undoes any transfer involving the storage and ends the
+  # mounts of its homes; then any home still mounted, as one mounted idmapped
+  # by Account-Tree before Eanpi, is unmounted here. The detach is recorded
+  # while the storage can be read
+  storage__leave(dirpa__mount ,log ,preview)
+  if not preview:
+    home_mounted = [m for m in list__row if Kernel.is__mount_point(Path("/home") / m["system_account__name"])]
   for m in home_mounted:
     dirpa__target = Path("/home") / m["system_account__name"]
     mount__remove(dirpa__target ,log ,preview)
@@ -983,6 +992,28 @@ def ancestor__holding(dirp__mount):
     how = holder__how(pid ,dev)
     if how: return (pid ,how)
   return None
+
+def storage__leave(dirpa__storage ,log ,preview):
+  """
+  Tell the Eanpi server the storage at dirpa__storage is leaving: it undoes a
+  transfer involving the storage, and ends the mounts of the storage's homes.
+  When it cannot, as when the drive is already gone and the storage cannot be
+  read, it is told the storage is gone, and ends the mounts lazily, leaving a
+  transfer's record on the storage for recovery when it is plugged in again.
+  """
+  if preview:
+    log.line("unmounted" ,f"the homes of {dirpa__storage}" ,"by the Eanpi server, after it undoes any transfer involving them")
+    return
+  try:
+    list__target = FileSystem.storage__leaving(dirpa__storage ,is__cancel=True)
+  except FileSystem.FileSystemError as error:
+    log.line("warning" ,str(dirpa__storage) ,f"{error}; the server is told the storage is gone")
+    try:
+      list__target = FileSystem.storage__gone(dirpa__storage)
+    except FileSystem.FileSystemError as error:
+      log.error(str(dirpa__storage) ,str(error)); return
+  for target in list__target:
+    log.line("unmounted" ,target ,"by the Eanpi server")
 
 def mount__remove(dirp__target ,log ,preview):
   """

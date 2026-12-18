@@ -146,13 +146,21 @@ Usage: Account-Tree <command> [argument ...]
   file copy <account>:<path> ... <account>:<path> [<option> ...]
   file move <account>:<path> ... <account>:<path> [<option> ...]
                        copy, or move, the items named into the last
-                       <account>:<path>, a directory, or, for one item, the
-                       name it is to have in a directory. Each item is read
-                       under its account and made under the target's, which
-                       owns what it makes. Both accounts are this one or below
-                       it. A link is copied as a link; a socket or device file
-                       is not copied. The options, for an item that exists at
-                       the destination:
+                       <account>:<path>, a directory, where each keeps its
+                       name. Eanpi's server makes the transfer as at one
+                       instant: what any program does to the items, or to the
+                       destination directory, waits until it is over, and
+                       finds the result. It is refused, with nothing placed,
+                       when a file of the items is held open by a program,
+                       naming the file and who holds it. Both accounts are this
+                       one or below it, and the paths are in their homes.
+                       What is placed is the target account's. A link is
+                       carried as a link, never followed, and one leading
+                       outside the items is reported; a file with a hard link
+                       outside the items, a named pipe, a socket, a device or
+                       a file that is immutable refuses the transfer; setuid
+                       bits are cleared. The options, for an item that exists
+                       at the destination:
                          refuse           stop before anything is placed; the
                                           default
                          replace          the new item takes its place
@@ -163,18 +171,6 @@ Usage: Account-Tree <command> [argument ...]
                          merge-update     replaced when the new one is newer
                          merge-clobber    replaced
                          merge-rename     placed as name (1)
-                       and
-                         outside-link     copy a link that leads outside what
-                                          is copied; refused without it
-                         setuid           keep setuid and setgid bits; refused
-                                          without it
-                         live             copy without holding the accounts
-                                          still; without it every process of the
-                                          two accounts is frozen for the copy, a
-                                          login account's desktop with them, and
-                                          the processes writing an item copied,
-                                          or attached to an entry replaced, are
-                                          ended first
   file open <account>:<path>
                        open a file of <account> with the program the desktop
                        gives its kind, started under <account>, on your display
@@ -750,7 +746,6 @@ FILE_OPTION__WORD = {
   ,"merge": ("exist" ,"merge")
   ,"merge-skip": ("merge" ,"skip") ,"merge-update": ("merge" ,"update")
   ,"merge-clobber": ("merge" ,"clobber") ,"merge-rename": ("merge" ,"rename")
-  ,"outside-link": ("is__outside_link" ,True) ,"setuid": ("is__setuid" ,True) ,"live": ("quiet" ,"live")
 }
 
 def file_option__of(list__word):

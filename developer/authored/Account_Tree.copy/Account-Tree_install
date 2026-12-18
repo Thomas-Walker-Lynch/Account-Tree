@@ -27,6 +27,13 @@
 #   Man_In_Grey/          the modules of Man-In-Grey the gate's guard and
 #                         interpreter, and the program's requests, import,
 #                         from the project's dependency on Man-In-Grey
+##   Eanpi/                Eanpi, the file system that serves every home: its
+#                         server, Eanpi_server, run under root by the unit
+#                         Account-Tree_Eanpi.service, the modules it imports,
+#                         and its client command Eanpi, from the project's
+#                         dependency on Eanpi. A directory of its own, apart
+#                         from Account-Tree's modules: the two programs each
+#                         have a Kernel.py, a Transfer.py and a Version.py
 #
 # Then system configure writes the units and the udev rule, so that they
 # name the installed Account-Tree_admin.
@@ -44,9 +51,10 @@ usage(){
 Usage: Account-Tree_install <command>
        Account-Tree_install preview <command>
   help | -h | --help    print this message (also printed when given no arguments)
-  run                   install from $(dirpa__source), with the request gate
-                        and Man-In-Grey's modules, into $DIRPA__INSTALL,
-                        then run Account-Tree_admin system configure
+  run                   install from $(dirpa__source), with the request gate,
+                        Man-In-Grey's modules and Eanpi, into $DIRPA__INSTALL,
+                        then run Account-Tree_admin system configure, which
+                        starts the Eanpi server
   preview run           print what run would do, change nothing
 EOF
 }
@@ -72,6 +80,9 @@ dirpa__gate_source(){
 dirpa__Man_In_Grey_source(){
   echo "$(dirname "$(dirname "$1")")/shared/project-dependency/Man-In-Grey/Man_In_Grey"
 }
+dirpa__Eanpi_source(){
+  echo "$(dirname "$(dirname "$1")")/shared/project-dependency/Eanpi/Eanpi"
+}
 
 # what is to be installed, one line each: <path in the install dir> TAB <source> TAB <mode>
 list__install(){
@@ -83,6 +94,15 @@ list__install(){
   for m in "${LIST__MAN_IN_GREY_MODULE[@]}"; do
     printf '%s\t%s\t%s\n' "Man_In_Grey/$m" "$(dirpa__Man_In_Grey_source "$dirpa__source")/$m" 0644
   done
+  local dirpa__Eanpi
+  dirpa__Eanpi=$(dirpa__Eanpi_source "$dirpa__source")
+  if [ -d "$dirpa__Eanpi" ]; then
+    while IFS= read -r f; do
+      printf '%s\t%s\t%s\n' "Eanpi/$f" "$dirpa__Eanpi/$f" "$(file_mode "$dirpa__Eanpi/$f")"
+    done < <(list__file "$dirpa__Eanpi")
+  else
+    printf '%s\t%s\t%s\n' "Eanpi/Eanpi_server" "$dirpa__Eanpi/Eanpi_server" 0755
+  fi
 }
 
 # why what is to be installed cannot be, or nothing
@@ -93,6 +113,7 @@ install__problem(){
       case "$target" in
         Account_Tree__Gate/*) echo "no request gate at $source; build and promote the Account_Tree__Gate namespace" ;;
         Man_In_Grey/*)        echo "no $source; the project's Man-In-Grey dependency is to link Man-In-Grey's consumer/, promoted with pass 6 or later" ;;
+        Eanpi/*)              echo "no $source; the project's Eanpi dependency is to link Eanpi's consumer/, promoted with pass 7 or later; see shared/project-dependency/Eanpi.init" ;;
         *)                    echo "no $source" ;;
       esac
       return

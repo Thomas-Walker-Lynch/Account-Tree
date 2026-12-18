@@ -30,7 +30,7 @@ A parent administers the accounts below it, with no `sudo` and no administrator:
 
 1. **Make and remove child accounts.** `Account-Tree account make child Internet`, or the window's Child account panel. Up to 100 accounts can be below an account unless the administrator sets another limit.
 2. **Enter a child.** `Account-Tree enter Internet` starts a login shell under `Thomas·Internet` in the same terminal. Every program started from it runs under the child and opens its windows on your display. The window's Child account panel has an enter button that does the same in a new terminal.
-3. **Move files between accounts.** The files window, or `Account-Tree file copy`, `file move` and `file delete`. Each file is read by a process under the account that owns it and written by a process under the account that is to own it, so ownership changes without `chown`, and a transfer can do nothing that the two accounts could not do themselves. Conflicts are refused unless you choose replace, rename or merge.
+3. **Move files between accounts.** The files window, or `Account-Tree file copy`, `file move` and `file delete`. A transfer is made by [Eanpi](https://github.com/Thomas-Walker-Lynch/Eanpi), the file system that serves every home, as at one instant: whatever a program does to the files being moved, or to the destination directory, waits until the transfer is over and then finds the result. A transfer is refused, with nothing changed, when a program holds one of the files open, and the refusal names the file. Each side is checked with its own account's rights, so a transfer can do nothing the two accounts could not do themselves, and what is placed belongs to the account receiving it. Conflicts are refused unless you choose replace, rename or merge.
 4. **Open a child's file** with the program the desktop gives its kind, started under the child. A PDF a browser account downloaded is opened by a viewer running under that account, so a crafted file cannot reach the parent's files.
 5. **Share** an account's files with other accounts of the tree, through the first account's own group, kept on the storage so the share holds on every machine.
 6. **Route sound** between accounts with a patch panel; see Sound below.
@@ -47,7 +47,7 @@ The records are SQLite databases:
 1. The **storage database** lives on each storage device, in `home/Account-Tree/database.sqlite3` below the device's root, beside `account-data`, which holds the homes of the accounts kept there. It is the authority for those accounts, their tree, their shares and their sound settings.
 2. The **system database**, `/var/lib/Account-Tree/system.sqlite3`, is the machine's own record: which storage accounts are the same accounts as system accounts here, and with which system uids.
 
-A storage account carries a uid of its own database's, and each machine gives it a system uid of its own and mounts its home at `/home/<name>` through an idmapped mount, translating one to the other. So an account keeps its name, and its files keep their owners, on every machine its storage is plugged into, whatever uids that machine has in use.
+A storage account carries a uid of its own database's, and each machine gives it a system uid of its own and serves its home at `/home/<name>` through Eanpi, which translates one to the other. So an account keeps its name, and its files keep their owners, on every machine its storage is plugged into, whatever uids that machine has in use.
 
 
 ## Sound
@@ -74,13 +74,14 @@ Most people will not need this. Account-Tree works the same with the accounts ke
 
 ## Requirement
 
-1. Linux with systemd (logind, user units, `systemd-run`), kernel 5.12 or later for idmapped mounts, and homes on a file system that supports them (ext4, btrfs and xfs do).
+1. Linux with systemd (logind, user units, `systemd-run`), FUSE (`/dev/fuse`), and `openat2`, kernel 5.6 or later.
 2. Python 3 as `/usr/bin/python3`, with the `cbor2` package installed for it (the gate starts its guard and interpreter with the system Python).
 3. GTK 4 and PyGObject, for the window.
 4. PipeWire with WirePlumber (`pw-cli`, `pw-dump`, `pw-link`, `pw-metadata`, `wpctl`), for sound.
 5. `cryptsetup`, `systemd-cryptenroll` and a FIDO2 key, for removable storage only.
 6. A C compiler and make, to build the request gate.
 7. [Man-In-Grey](https://github.com/Thomas-Walker-Lynch/Man-In-Grey), the companion project that provides the gate, guard and interpreter, built from its `branch_core-developer`, the branch a clone checks out.
+8. [Eanpi](https://github.com/Thomas-Walker-Lynch/Eanpi), the file system that serves the homes and makes the transfers, built from its `branch_core-developer`. It needs nothing but the Python standard library.
 
 Account-Tree is developed and used on Arch Linux with GNOME.
 
@@ -89,23 +90,30 @@ Account-Tree is developed and used on Arch Linux with GNOME.
 
 The project uses the Harmony skeleton: a project is worked on in roles (developer, tester, administrator, consumer), each entered with `./setup <role>`, which starts a shell with that role's tools on `PATH` (`exit` leaves it), and what the developer builds is promoted into `consumer/`, from which it is installed.
 
-1. Clone Account-Tree and Man-In-Grey side by side, in one directory:
+1. Clone Account-Tree, Man-In-Grey and Eanpi side by side, in one directory:
    ```
    git clone https://github.com/Thomas-Walker-Lynch/Account-Tree.git
    git clone https://github.com/Thomas-Walker-Lynch/Man-In-Grey.git
+   git clone https://github.com/Thomas-Walker-Lynch/Eanpi.git
    ```
-2. Build Man-In-Grey and promote it:
+2. Build Man-In-Grey and Eanpi, and promote each:
    ```
    cd Man-In-Grey
    ./setup developer
    build "*"
    promote write
    exit
+   cd ../Eanpi
+   ./setup developer
+   build "*"
+   promote write
+   exit
    ```
-3. Link it into Account-Tree, which finds its dependencies through `shared/project-dependency` (the link `project` there points at the directory holding both clones):
+3. Link them into Account-Tree, which finds its dependencies through `shared/project-dependency` (the link `project` there points at the directory holding the clones):
    ```
    cd ../Account-Tree/shared/project-dependency
    ln -s project/Man-In-Grey/consumer Man-In-Grey
+   ln -s project/Eanpi/consumer Eanpi
    cd ../..
    ```
 4. Build Account-Tree, with its request gate, and promote it:
@@ -115,7 +123,7 @@ The project uses the Harmony skeleton: a project is worked on in roles (develope
    promote write
    exit
    ```
-5. Install it, under root. This copies the program into `/usr/local/lib/Account-Tree`, owned by root, installs the gate setuid root, and writes the systemd units and udev rule:
+5. Install it, under root. This copies the program into `/usr/local/lib/Account-Tree`, owned by root, with Eanpi in `/usr/local/lib/Account-Tree/Eanpi`, installs the gate setuid root, writes the systemd units and udev rule, and starts the Eanpi server, `Account-Tree_Eanpi.service`, which serves every home:
    ```
    consumer/Account_Tree/Account-Tree_install run
    ```
@@ -168,7 +176,7 @@ The documents are written in RT Style, HTML that renders in a browser; GitHub sh
 
 ## State of the project
 
-Account-Tree follows its standard 5.0. Accounts, entering, transfer, sharing, removable storage and sound are built and in daily use by its author. `Account-Tree version` prints the version, such as `v5.0.53`, whose last number counts the changes applied. The section State of the code in each design document lists what is not built yet and what is known to be wrong. Later standards plan keys exchanged between storage and machines, deduplication, and a file system based on properties.
+Account-Tree follows its standard 5.0. Accounts, entering, transfer, sharing, removable storage and sound are built and in daily use by its author. Since v5.0.55 every home is served by Eanpi, and since v5.0.56 transfers are made by it. `Account-Tree version` prints the version, such as `v5.0.58`, whose last number counts the changes applied. The section State of the code in each design document lists what is not built yet and what is known to be wrong. Later standards plan keys exchanged between storage and machines, deduplication, and a file system based on properties.
 
 This is a young project with one maintainer. If you try it, an account of what happened, good or bad, is welcome as a GitHub issue.
 

@@ -1,0 +1,41 @@
+# -*- mode: sh; sh-shell: bash; -*-
+# init files are bash script
+
+# Eanpi.init
+# --------------------------------------------------------------------------------
+# Eanpi is the file system that serves every home: the Eanpi server presents
+# each account's directory in account-data at /home/<account>, and makes the
+# group transfers between accounts. Account-Tree_install installs Eanpi's
+# promoted work product beside Account-Tree, in
+# /usr/local/lib/Account-Tree/Eanpi/, and system configure writes and starts
+# the server's unit, Account-Tree_Eanpi.service.
+#
+# This file puts nothing on PYTHONPATH, on purpose. Eanpi and Account-Tree each
+# have a Kernel.py, a Transfer.py and a Version.py, and Eanpi's modules import
+# one another by bare name, so with both on one path each program would get
+# the other's modules. The server runs as a program of its own, and
+# Account-Tree's FileSystem.py loads Eanpi's Control.py by its file path,
+# under the module name Eanpi·Control.
+#
+# Installation notes:
+#   1. Clone Eanpi beside this project, and build and promote it:
+#        > cd $REPO_HOME/..
+#        > git clone https://github.com/Thomas-Walker-Lynch/Eanpi
+#        > cd Eanpi
+#        > ./setup developer
+#        > build "*"
+#        > promote write
+#        > exit
+#   2. Here, link Eanpi's consumer directory. The link is not tracked; each
+#      clone makes its own:
+#        > cd $REPO_HOME/shared/project-dependency
+#        > ln -s project/Eanpi/consumer Eanpi
+#   3. Account-Tree_install, run under root, installs it with Account-Tree.
+
+Eanpi__dp="$REPO_HOME/shared/project-dependency/Eanpi/Eanpi"
+if [[ ! -f "$Eanpi__dp/Control.py" ]]; then
+  if [[ "$ROLE" == "administrator" ]]; then
+    echo "Eanpi.init: no $Eanpi__dp/Control.py; promote Eanpi, and link its consumer/ here, as the notes in Eanpi.init say"
+  fi
+fi
+unset Eanpi__dp

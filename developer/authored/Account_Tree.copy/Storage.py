@@ -24,6 +24,7 @@ import Kernel
 from Common import DIRPA__HOME ,SEPARATOR ,BRANCH_MARK ,DIRN__DEALLOCATED ,DIRN__WORKSPACE ,act ,valid_name ,dirp__storage__problem ,dirpa__Account_Tree ,host_name
 from System import open_system_database ,DATABASE_UID__FLOOR
 import SameAccount
+import FileSystem
 
 # A storage database gives out database uids counting down from
 # DATABASE_UID__FIRST, while systems give out system uids counting up from low
@@ -598,7 +599,8 @@ def attach(dirp__storage ,branch ,log ,preview):
     a = db.row("SELECT name FROM account WHERE database_uid = ?" ,(m["database_uid"],))
     dirpa__target ,_ = SameAccount.mount_target(m)
     dirp__source = Database.dirp__account_data(dirp__Account_Tree) / (a["name"] if a else "")
-    if Kernel.is__mount_point(dirpa__target) and not SameAccount.is__mounted_from(dirpa__target ,dirp__source):
+    if (Kernel.is__mount_point(dirpa__target) and not SameAccount.is__mounted_from(dirpa__target ,dirp__source)
+        and not FileSystem.is__dead_mount(dirpa__target)):
       log.error(str(dirpa__target) ,"already mounted from another copy of this database, or from something else;"
                 " detach that, or attach this storage with the keyword branch. Nothing was mounted.")
       return
@@ -623,7 +625,7 @@ def attach(dirp__storage ,branch ,log ,preview):
     log.line("warning" ,f"database {db.short()}" ,"its record holds no head seen here; it parted before this system first saw it")
 
   for m in in_use:
-    attach_account(dirp__Account_Tree ,db ,m ,log ,preview)
+    attach_account(dirp__Account_Tree ,db ,m ,log ,preview ,continuity=kind)
   import Share   # here, as Share imports this module
   Share.share__apply(system_db ,db ,log ,preview)
   import Sound   # here, as Sound imports StoragePlug, which imports this module
@@ -641,7 +643,14 @@ def attach(dirp__storage ,branch ,log ,preview):
   seen_series = SameAccount.head_seen__record(system_db ,db ,"attached" ,kind ,preview)
   log.line("recorded" ,f"database {db.short()} attached" ,f"head at series {seen_series} remembered here")
 
-def attach_account(dirp__Account_Tree ,db ,m ,log ,preview):
+def attach_account(dirp__Account_Tree ,db ,m ,log ,preview ,continuity="forward"):
+  """
+  Mount the home of the storage account of system map row m at
+  /home/<system account>, served by Eanpi. continuity is what attach found of
+  the storage's line, which the server goes by when it finds a transfer left
+  unfinished in the storage's record: forward, for a home mounted on a storage
+  attached already, as a child account just made.
+  """
   a = db.row("SELECT * FROM account WHERE database_uid = ?" ,(m["database_uid"],))
   if a is not None and a["state"] == "deprecated":
     log.line("skipped" ,m["system_account__name"] ,"deprecated, so its home is not mounted; it is kept until deallocated"); return
@@ -657,9 +666,20 @@ def attach_account(dirp__Account_Tree ,db ,m ,log ,preview):
   dirp__source = Database.dirp__account_data(dirp__Account_Tree) / a["name"]
   if not dirp__source.is_dir():
     log.error(str(dirp__source) ,"no such directory"); return
+  is__dead = False
   if Kernel.is__mount_point(dirpa__target):
-    log.line("kept" ,str(dirpa__target) ,"already mounted"); return
-  if dirpa__target.exists():
+    if FileSystem.is__served(dirpa__target ,dirp__source):
+      log.line("kept" ,str(dirpa__target) ,"already mounted, served by Eanpi"); return
+    if FileSystem.is__bind_mount_of(dirpa__target ,dirp__source):
+      log.error(str(dirpa__target) ,"mounted idmapped, as Account-Tree mounted homes before Eanpi; detach the storage,"
+                " then attach it, to have Eanpi serve it"); return
+    if not FileSystem.is__dead_mount(dirpa__target):
+      log.error(str(dirpa__target) ,"something else is mounted there; nothing was mounted over it"); return
+    # a dead Eanpi mount, left by a server that stopped: the server ends it and mounts again
+    is__dead = True
+  if is__dead:
+    log.line("found" ,str(dirpa__target) ,"an Eanpi mount no server serves, left by a server that stopped; it is mounted again")
+  elif dirpa__target.exists():
     if not dirpa__target.is_dir():
       log.error(str(dirpa__target) ,"exists and is not a directory"); return
     if any(dirpa__target.iterdir()):
@@ -670,11 +690,14 @@ def attach_account(dirp__Account_Tree ,db ,m ,log ,preview):
     if not act(log ,preview ,str(dirpa__target) ,Kernel.immutable__set ,dirpa__target ,True): return
     log.line("made" ,str(dirpa__target) ,"mount point, root, mode 0000, immutable")
   database_uid = m["database_uid"]
-  if not act(log ,preview ,str(dirpa__target) ,Kernel.home__mount ,dirp__source ,dirpa__target ,database_uid ,m["system_uid"] ,m["system_gid"]):
+  list__recovery = []
+  if not act(log ,preview ,str(dirpa__target)
+             ,lambda: list__recovery.extend(FileSystem.home__mount(dirp__Account_Tree.parent.parent ,dirp__source ,dirpa__target
+                                                                    ,database_uid ,m["system_uid"] ,m["system_gid"] ,continuity))):
     return
-  how = ("bind mount, the database uid and system uid are the same" if database_uid == m["system_uid"] == m["system_gid"]
-         else f"idmapped, database uid {database_uid} to system uid {m['system_uid']}")
-  log.line("mounted" ,str(dirpa__target) ,f"{how}; nosuid, nodev")
+  log.line("mounted" ,str(dirpa__target) ,f"served by Eanpi, database uid {database_uid} as system uid {m['system_uid']}; nosuid, nodev")
+  for line in list__recovery:
+    log.line("recovered" ,str(dirpa__target) ,line)
 
 def detach(dirp__storage ,log ,preview):
   system_db = open_system_database(log)
@@ -689,11 +712,11 @@ def detach(dirp__storage ,log ,preview):
     a = db.row("SELECT name FROM account WHERE database_uid = ?" ,(m["database_uid"],))
     dirpa__target ,_ = SameAccount.mount_target(m)
     dirp__source = Database.dirp__account_data(dirp__Account_Tree) / (a["name"] if a else "")
-    if not SameAccount.is__mounted_from(dirpa__target ,dirp__source):
+    if not SameAccount.is__home_mounted(dirpa__target ,dirp__source):
       log.line("kept" ,str(dirpa__target) ,"not mounted from this storage"); continue
     if m["system_uid"] in in_session:
       log.error(m["system_account__name"] ,"has a login session; not detached"); failed = True; continue
-    if act(log ,preview ,str(dirpa__target) ,Kernel.home__unmount ,dirpa__target):
+    if act(log ,preview ,str(dirpa__target) ,SameAccount.home__unmount ,dirpa__target ,dirp__source):
       log.line("unmounted" ,str(dirpa__target))
     else:
       failed = True

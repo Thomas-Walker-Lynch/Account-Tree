@@ -50,7 +50,7 @@ The window is drawn with GTK 4, the toolkit of the desktop's own programs,
 so it opens on Wayland directly, or on X when that is what the session has.
 """
 
-import os ,posixpath ,shutil ,subprocess ,threading ,time
+import os ,posixpath ,shutil ,subprocess ,threading ,time ,traceback
 
 import AccountTree
 import Notice
@@ -524,8 +524,8 @@ def build_window_class(Gtk ,GLib):
       self.path.set_tooltip_text("a directory: from the account's home, or absolute; Enter reads it")
       self.path.connect("activate" ,lambda e: self.load(e.get_text().strip()))
       up = Gtk.Button(label="up")
-      up.set_tooltip_text("the directory above")
-      up.connect("clicked" ,lambda b: self.load(posixpath.dirname(self.current) if self.current else ""))
+      up.set_tooltip_text("the directory above, up to the account's home")
+      up.connect("clicked" ,lambda b: self.up())
       home = Gtk.Button(label="home")
       home.set_tooltip_text("the account's home")
       home.connect("clicked" ,lambda b: self.load(""))
@@ -537,6 +537,16 @@ def build_window_class(Gtk ,GLib):
       box.append(scroller)
       if not (path__kept and self.load(path__kept ,is__quiet=True)):
         self.load("")
+
+    def home(self):
+      "the home of the account shown, where Eanpi serves it"
+      return posixpath.join("/home" ,self.account_name)
+
+    def up(self):
+      "the directory above, unless this is the home, which a panel does not go above"
+      if not self.current or self.current == self.home():
+        self.load(""); return
+      self.load(posixpath.dirname(self.current))
 
     def on_account(self ,*_):
       "an account chosen in the drop-down: its home"
@@ -625,10 +635,16 @@ def build_window_class(Gtk ,GLib):
     directory and what is selected in it, so what was found on the right can
     be acted on.
 
-    Each copy is a file_copy request: read under the source account, made
-    under the destination account; the options say what happens to an item
-    that exists at the destination. A request runs in a thread of its own, so
-    the window stays responsive; its report is shown below.
+    Each copy or move is a file_copy request, made by Eanpi's server as at
+    one instant: what programs do to the items or the destination directory
+    meanwhile waits for it, and a file held open refuses it, naming the file.
+    The options say what happens to an item that exists at the destination.
+    A request runs in a thread of its own, so the window stays responsive;
+    its report is shown below.
+
+    The panels show the homes of the window account and the accounts below
+    it, the accounts whose files a transfer from this window can move: a
+    panel does not go above an account's home.
     """
 
     def __init__(self ,resource ,window_account):
@@ -685,8 +701,7 @@ def build_window_class(Gtk ,GLib):
       state = self.resource.state
       for index ,pane in enumerate(self.pane):
         state.pane__set(index ,pane.account_name ,pane.current)
-      state.option__set({"exist": self.exist() ,"merge": self.merge() ,"is__outside_link": self.outside.get_active()
-                         ,"is__setuid": self.setuid.get_active() ,"is__quiet": self.quiet.get_active()})
+      state.option__set({"exist": self.exist() ,"merge": self.merge()})
       state.size__set("files" ,self.get_width() ,self.get_height())
       self.resource.window__closed("files")
       return False
@@ -719,8 +734,7 @@ def build_window_class(Gtk ,GLib):
       return lambda: next(v for v ,b in list__button if b.get_active()) ,[b for _ ,b in list__button]
 
     def panel__option(self):
-      kept = self.resource.state.option__of() or {"exist": "refuse" ,"merge": "skip" ,"is__outside_link": False
-                                                  ,"is__setuid": False ,"is__quiet": True}
+      kept = self.resource.state.option__of() or {"exist": "refuse" ,"merge": "skip"}
       frame ,box = self.panel("When an item exists at the destination")
       line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD*2)
       self.exist ,list__exist = self.radio(line ,("refuse" ,"replace" ,"rename" ,"merge") ,kept["exist"]
@@ -737,16 +751,6 @@ def build_window_class(Gtk ,GLib):
       for b in list__exist: b.connect("toggled" ,on_exist)
       on_exist()
       box.append(line)
-      self.outside = Gtk.CheckButton(label="copy links that lead outside what is copied")
-      self.setuid = Gtk.CheckButton(label="keep setuid and setgid bits")
-      self.outside.set_active(kept["is__outside_link"])
-      self.setuid.set_active(kept["is__setuid"])
-      self.quiet = Gtk.CheckButton(label="hold both accounts still during the copy")
-      self.quiet.set_active(kept["is__quiet"])
-      self.quiet.set_tooltip_text("every process of the two accounts is frozen for the copy, a login account's desktop"
-                                  " with them; a process writing an item copied, or attached to an entry replaced, is"
-                                  " ended first, so it saves and starts again on what was copied")
-      box.append(self.row([self.outside ,self.setuid ,self.quiet] ,is__expand=False))
       return frame
 
     def note(self ,what ,list__line):
@@ -765,7 +769,9 @@ def build_window_class(Gtk ,GLib):
       """
       Run work(), which makes a request and returns its output, in a thread of
       its own, so the window stays responsive; what was done, or why it was
-      not, is reported in the main loop when it ends.
+      not, is reported in the main loop when it ends. An error other than a
+      refusal is reported too, with its traceback, so the window never waits
+      on a thread that has ended.
       """
       self.report(what ,["working ..."])
       for button in self.list__button: button.set_sensitive(False)
@@ -776,6 +782,9 @@ def build_window_class(Gtk ,GLib):
           # what a delete did before it was stopped is reported beside why
           list__line = refusal__lines(error) + [line for line in composer.list__done(error.output or "")
                                                 if line.startswith("deleted")]
+        except Exception as error:
+          list__line = ([f"not done: the window failed: {type(error).__name__}: {error}"]
+                        + traceback.format_exc().rstrip().splitlines())
         GLib.idle_add(lambda: self.done(what ,list__line))
       threading.Thread(target=run ,daemon=True).start()
 
@@ -800,9 +809,7 @@ def build_window_class(Gtk ,GLib):
       verb = "move" if is__move else "copy"
       list__path = self.list__source(verb)
       if not list__path: return
-      option = {"exist": self.exist() ,"merge": self.merge() ,"is__move": is__move
-                ,"is__outside_link": self.outside.get_active() ,"is__setuid": self.setuid.get_active()
-                ,"quiet": "freeze" if self.quiet.get_active() else "live"}
+      option = {"exist": self.exist() ,"merge": self.merge() ,"is__move": is__move}
       argument = (source.account_name ,list__path ,destination.account_name ,destination.current ,option)
       self.in_thread(f"{verb} {count__text(len(list__path))} from {source.account_name} to {destination.account_name}"
                      ,lambda: composer.file_copy(*argument))
