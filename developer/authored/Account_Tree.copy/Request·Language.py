@@ -140,6 +140,12 @@ who asked and what the account tree allows. A journal holds one request.
                        delete each item of account_name, the asking account or
                        one below it, and everything below the item, for good,
                        under account_name; see Transfer.delete
+  file_directory_make(account_name ,file_path)
+                       make the directory file_path of account_name, the
+                       asking account or one below it, under account_name; its
+                       last component is a new name in a directory that is
+                       there, and it takes that directory's permission bits.
+                       See Transfer.directory_make
   file_rename(account_name ,file_path ,file_name)
                        give the item file_path of account_name, the asking
                        account or one below it, the name file_name in its own
@@ -208,7 +214,7 @@ DEFINITION = {
     ,["file_name" ,"text"]
     ,["file_option" ,["dictionary" ,["exist" ,"text"] ,["merge" ,"text"] ,["is__move" ,"boolean"]]]
     ,["file_entry" ,["dictionary" ,["name" ,"text"] ,["kind" ,"text"] ,["size" ,"integer"] ,["mtime" ,"integer"]
-                     ,["mode" ,"integer"] ,["link" ,"text"]]]
+                     ,["mode" ,"integer"] ,["link" ,"text"] ,["is__reach" ,"boolean"]]]
     ,["file_listing" ,["dictionary" ,["path" ,"text"] ,["list__entry" ,["list" ,"file_entry"]]]]
   ]
   ,"list__format": [
@@ -240,6 +246,7 @@ DEFINITION = {
     ,["format__file_unshare" ,["in" ,"account_name"] ,["in" ,"list__file_path"]]
     ,["format__file_delete" ,["in" ,"account_name"] ,["in" ,"list__file_path"]]
     ,["format__file_rename" ,["in" ,"account_name"] ,["in" ,"file_path"] ,["in" ,"file_name"]]
+    ,["format__file_directory_make" ,["in" ,"account_name"] ,["in" ,"file_path"]]
   ]
   ,"list__result": ["session" ,"made" ,"sound" ,"route" ,"file_listing" ,"list__sound_health" ,"list__account_name"]
   ,"map__instruction": {
@@ -282,5 +289,6 @@ DEFINITION = {
     ,"file_unshare": "format__file_unshare"
     ,"file_delete": "format__file_delete"
     ,"file_rename": "format__file_rename"
+    ,"file_directory_make": "format__file_directory_make"
   }
 }

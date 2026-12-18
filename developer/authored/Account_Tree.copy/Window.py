@@ -95,13 +95,8 @@ KEY__ESCAPE = 0xff1b  # GDK_KEY_Escape
 REQUEST__SHOWN = 200
 
 
-def library_order(name):
-  """
-  The key that puts names in library order: one list, by letter with case
-  folded, and a capital before the small letter of the same letter but not
-  before another letter: Apple, apple, Banana.
-  """
-  return (name.casefold() ,[c.islower() for c in name])
+# library order, as listings are in: see Collation
+from Collation import library_order
 
 
 def load_gtk():
@@ -509,8 +504,11 @@ def build_window_class(Gtk ,GLib):
     One panel of the files window: an account, chosen among the window
     account and those below it, a directory of it, and its entries, read with
     file_list under that account. A directory is entered by activating it, a
-    file opened; the right button on an entry offers open, rename and
-    details. The path is shown from the account's home, which the empty path
+    file opened; the right button on an entry offers open, rename, details
+    and new folder, and on the list's empty part new folder. Each panel is in
+    library order or newest first, its own choice. An entry out of the
+    account's reach, which it neither owns nor can read, is gray and cannot
+    be chosen. The path is shown from the account's home, which the empty path
     is. The window places the account's drop-down, account, above the panel's
     frame, frame, so swap sits between the two drop-downs.
 
@@ -551,6 +549,27 @@ def build_window_class(Gtk ,GLib):
       home.set_tooltip_text("the account's home")
       home.connect("clicked" ,lambda b: self.load(""))
       box.append(self.row([self.path ,up ,home] ,is__expand=False))
+      # the order of the entries, and new folder
+      self.order = "name"
+      self.order__button = {}
+      list__widget = [self.label("order" ,dim=True ,wrap=False)]
+      for order ,tooltip in (("name" ,"library order: punctuation, then digits, then letters, a capital before its small"
+                                       " letter")
+                             ,("time" ,"newest first")):
+        button = Gtk.ToggleButton(label=order)
+        button.set_tooltip_text(tooltip)
+        if self.order__button:
+          button.set_group(next(iter(self.order__button.values())))
+        button.set_active(order == self.order)
+        button.connect("toggled" ,lambda b ,o=order: b.get_active() and self.order__set(o))
+        self.order__button[order] = button
+        list__widget.append(button)
+      spacer = Gtk.Box(hexpand=True)
+      folder = Gtk.Button(label="new folder")
+      folder.set_tooltip_text("make a folder in this directory, under this panel's account, and go into it")
+      folder.connect("clicked" ,lambda b: self.folder__ask())
+      box.append(self.row(list__widget + [spacer ,folder] ,is__expand=False))
+      self.list__entry = []
       self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.MULTIPLE ,activate_on_single_click=False)
       self.list.connect("row-activated" ,self.on_activate)
       click = Gtk.GestureClick(button=3)
@@ -614,8 +633,37 @@ def build_window_class(Gtk ,GLib):
       self.account_name ,self.current = name ,listing["path"]
       self.account__show()
       self.path.set_text(self.path__shown())
+      self.list__entry = listing["list__entry"]
+      self.fill()
+      return True
+
+    def order__set(self ,order):
+      "list the entries again in order, name or time; what is selected stays selected"
+      if order == self.order: return
+      self.order = order
+      list__name = {entry["name"] for entry in self.list__entry__selected()}
+      self.fill()
+      for row in self.rows():
+        if row.entry["name"] in list__name:
+          self.list.select_row(row)
+
+    def rows(self):
+      row = self.list.get_first_child()
+      while row is not None:
+        yield row
+        row = row.get_next_sibling()
+
+    def fill(self):
+      """
+      The entries, in the panel's order: library order, or newest first with
+      library order among those of one time. An entry out of the account's
+      reach is gray, and is neither chosen nor activated.
+      """
       box__clear(self.list)
-      for entry in sorted(listing["list__entry"] ,key=lambda e: library_order(e["name"])):
+      list__entry = sorted(self.list__entry ,key=lambda e: library_order(e["name"]))
+      if self.order == "time":
+        list__entry.sort(key=lambda e: -e["mtime"])
+      for entry in list__entry:
         text = entry["name"] + ("/" if entry["kind"] == "directory" else "")
         if entry["link"]: text += f"  -> {entry['link']}"
         detail = size__text(entry["size"]) if entry["kind"] == "file" else entry["kind"]
@@ -629,8 +677,10 @@ def build_window_class(Gtk ,GLib):
         row = Gtk.ListBoxRow()
         row.set_child(line)
         row.entry = entry
+        if not entry.get("is__reach" ,True):
+          row.set_sensitive(False); row.set_selectable(False); row.set_activatable(False)
+          row.set_tooltip_text("out of this account's reach: it neither owns this nor can read it")
         self.list.append(row)
-      return True
 
     def reload(self):
       """
@@ -657,7 +707,13 @@ def build_window_class(Gtk ,GLib):
       was already among those selected, and its menu shown where pressed.
       """
       row = self.list.get_row_at_y(int(y))
-      if row is None: return
+      folder = ("new folder ..." ,True ,lambda: self.folder__ask())
+      if row is None or not row.get_selectable():
+        list__item = [folder]
+        if row is not None:
+          list__item.insert(0 ,("details" ,True ,lambda: self.details__show(row.entry ,x ,y)))
+        self.popover__at(self.window.resource.menu__popover(list__item) ,x ,y)
+        return
       if not row.is_selected():
         self.list.unselect_all()
         self.list.select_row(row)
@@ -666,6 +722,7 @@ def build_window_class(Gtk ,GLib):
         ("open" ,True ,lambda: self.window.open__entry(self ,entry))
         ,("rename ..." ,True ,lambda: self.rename__ask(entry))
         ,("details" ,True ,lambda: self.details__show(entry ,x ,y))
+        ,folder
       ]
       self.popover__at(self.window.resource.menu__popover(list__item) ,x ,y)
 
@@ -678,6 +735,13 @@ def build_window_class(Gtk ,GLib):
       popover.set_position(Gtk.PositionType.BOTTOM)
       popover.connect("closed" ,lambda p: GLib.idle_add(lambda: p.unparent() and False))
       popover.popup()
+
+    def folder__ask(self):
+      "ask for the new folder's name"
+      where = self.path__shown() or "the home"
+      ask = AskWindow(self.window ,"new folder" ,f"A name for the new folder, in {where} of {self.account_name}:"
+                      ,"Make" ,lambda name: self.window.folder__make(self ,name) ,placeholder="folder name")
+      ask.present()
 
     def rename__ask(self ,entry):
       "ask for the entry's new name, offering the old one with the part before its extension chosen"
@@ -819,7 +883,7 @@ def build_window_class(Gtk ,GLib):
       state.option__set({"exist": self.exist() ,"merge": self.merge()})
       state.size__set("files" ,self.get_width() ,self.get_height())
       state.size__set(SIZE__TRANSCRIPT ,self.scroller.get_width() ,self.scroller.get_height())
-      self.resource.window__closed("files")
+      self.resource.files__closed(self)
       return False
 
     def pane__place(self):
@@ -905,13 +969,14 @@ def build_window_class(Gtk ,GLib):
       if list__line != ["working ..."]:
         self.resource.report(what ,list__line)
 
-    def in_thread(self ,what ,work):
+    def in_thread(self ,what ,work ,after=None):
       """
       Run work(), which makes a request and returns its output, in a thread of
       its own, so the window stays responsive; what was done, or why it was
-      not, is reported in the main loop when it ends. An error other than a
-      refusal is reported too, with its traceback, so the window never waits
-      on a thread that has ended.
+      not, is reported in the main loop when it ends, and after(), given, is
+      called there once the panels are listed again, when it was done. An
+      error other than a refusal is reported too, with its traceback, so the
+      window never waits on a thread that has ended.
       """
       self.report(what ,["working ..."])
       for button in self.list__button: button.set_sensitive(False)
@@ -925,7 +990,7 @@ def build_window_class(Gtk ,GLib):
         except Exception as error:
           list__line = ([f"not done: the window failed: {type(error).__name__}: {error}"]
                         + traceback.format_exc().rstrip().splitlines())
-        GLib.idle_add(lambda: self.done(what ,list__line))
+        GLib.idle_add(lambda: self.done(what ,list__line ,after))
       threading.Thread(target=run ,daemon=True).start()
 
     def list__source(self ,verb):
@@ -983,10 +1048,12 @@ def build_window_class(Gtk ,GLib):
         ,lambda: self.in_thread(f"delete {count__text(len(list__path))} of {name}"
                                 ,lambda: composer.file_delete(name ,list__path))).present()
 
-    def done(self ,what ,list__line):
+    def done(self ,what ,list__line ,after=None):
       self.report(what ,list__line)
       for button in self.list__button: button.set_sensitive(True)
       for pane in self.pane: pane.reload()
+      if after is not None and not is__refusal(list__line):
+        after()
       return False
 
     def open(self):
@@ -1004,6 +1071,14 @@ def build_window_class(Gtk ,GLib):
         self.report(what ,composer.list__done(composer.file_open(pane.account_name ,path)) or ["done"])
       except composer.RequestError as error:
         self.report(what ,refusal__lines(error))
+
+    def folder__make(self ,pane ,name):
+      "make a folder in a panel's directory, under its account, and go into it"
+      if not name: return
+      path = posixpath.join(pane.current ,name)
+      self.in_thread(f"make the folder {name} in {pane.path__shown() or 'the home'} of {pane.account_name}"
+                     ,lambda: composer.file_directory_make(pane.account_name ,path)
+                     ,after=lambda: pane.load(path ,is__quiet=True))
 
     def rename(self ,pane ,entry ,name):
       "rename an entry of a panel, either one, under its account"
@@ -1056,6 +1131,7 @@ def build_window_class(Gtk ,GLib):
       self.set_title(f"Account-Tree: {window_account.name}")
       self.state = WindowState.WindowState(window_account.home)
       self.map__window = {}             # key -> the window open for it
+      self.list__files_window = []      # the files windows open; there can be several
       self.child__box = None            # the panels' boxes, while their windows are open
       self.child_state__label = []
       self.share__box = None
@@ -1094,19 +1170,26 @@ def build_window_class(Gtk ,GLib):
     # the windows of the panels
 
     def window__open(self ,key):
-      "open the window for key, or bring it forward when it is open"
+      """
+      Open the window for key, or bring it forward when it is open. Files is
+      the exception: each time it is asked for, another files window opens,
+      so one can be used while another waits on a long transfer, or stays
+      as it is while something it needs is done in another.
+      """
+      if key == "files":
+        window = FilesWindow(self ,self.window_account)
+        self.list__files_window.append(window)
+        window.present()
+        return window
       window = self.map__window.get(key)
       if window is not None:
         window.present()
         return window
-      if key == "files":
-        window = FilesWindow(self ,self.window_account)
-      else:
-        builder = {"child": self.panel__child_account ,"make": self.panel__make ,"share": self.panel__share
-                   ,"sound": self.panel__sound ,"request": self.panel__request
-                   ,**{k: (lambda k=k: self.panel__sound_part(k)) for k in LIST__SOUND_WINDOW}}.get(key)
-        if builder is None: return None
-        window = PanelWindow(self ,key ,builder())
+      builder = {"child": self.panel__child_account ,"make": self.panel__make ,"share": self.panel__share
+                 ,"sound": self.panel__sound ,"request": self.panel__request
+                 ,**{k: (lambda k=k: self.panel__sound_part(k)) for k in LIST__SOUND_WINDOW}}.get(key)
+      if builder is None: return None
+      window = PanelWindow(self ,key ,builder())
       self.map__window[key] = window
       window.present()
       # a window opens with its focus on its first control, an entry with its
@@ -1114,6 +1197,11 @@ def build_window_class(Gtk ,GLib):
       # once the window has been mapped and given its first focus
       GLib.timeout_add(150 ,lambda: window.set_focus(None) and False)
       return window
+
+    def files__closed(self ,window):
+      "a files window closed"
+      if window in self.list__files_window:
+        self.list__files_window.remove(window)
 
     def window__closed(self ,key):
       "a panel's window closed: its panel is no longer filled"
@@ -1147,8 +1235,8 @@ def build_window_class(Gtk ,GLib):
     def on_close(self ,*_):
       "keep the size and the windows open, then close those windows with this one"
       self.state.size__set("main" ,self.get_width() ,self.get_height())
-      self.state.open__set(list(self.map__window))
-      for window in list(self.map__window.values()):
+      self.state.open__set(list(self.map__window) + (["files"] if self.list__files_window else []))
+      for window in list(self.map__window.values()) + list(self.list__files_window):
         window.close()
       return False
 

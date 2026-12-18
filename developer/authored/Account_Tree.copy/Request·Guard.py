@@ -57,7 +57,7 @@ import stat
 from pathlib import Path
 
 LANGUAGE = "Request"
-VERSION = "6"
+VERSION = "7"
 
 DIRPA__HERE = Path(__file__).resolve().parent
 

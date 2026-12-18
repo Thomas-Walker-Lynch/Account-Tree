@@ -171,6 +171,10 @@ Usage: Account-Tree <command> [argument ...]
                          merge-update     replaced when the new one is newer
                          merge-clobber    replaced
                          merge-rename     placed as name (1)
+  file directory make <account>:<path>
+                       make the directory <path>, a new name in a directory
+                       that is there, under <account>; it takes that
+                       directory's permission bits
   file rename <account>:<path> <name>
                        give the item the name <name> in its own directory,
                        under its account; refused when an entry of that name
@@ -776,11 +780,19 @@ def entry__print(listing):
 
 def command__file(rest):
   import Request·Composer as composer
-  if not rest or rest[0] not in ("list" ,"copy" ,"move" ,"open" ,"share" ,"unshare" ,"delete" ,"rename"):
-    print("Error: file is given list, copy, move, open, share, unshare, delete or rename." ,file=sys.stderr)
+  if not rest or rest[0] not in ("list" ,"copy" ,"move" ,"open" ,"share" ,"unshare" ,"delete" ,"rename" ,"directory"):
+    print("Error: file is given list, copy, move, open, share, unshare, delete, rename or directory." ,file=sys.stderr)
     return 1
   word ,rest = rest[0] ,rest[1:]
   try:
+    if word == "directory":
+      if len(rest) != 2 or rest[0] != "make" or ":" not in rest[1]:
+        print("Error: file directory make is given one <account>:<path>." ,file=sys.stderr); return 1
+      named = file_argument(rest[1])
+      if named is None: return 1
+      if not named[1].rstrip("/"):
+        print("Error: file directory make is given the new directory's path in a home." ,file=sys.stderr); return 1
+      report(composer.file_directory_make(named[0] ,named[1])); return 0
     if word == "rename":
       if len(rest) != 2 or ":" not in rest[0]:
         print("Error: file rename is given one <account>:<path> and the new name." ,file=sys.stderr); return 1

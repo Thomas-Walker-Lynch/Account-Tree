@@ -25,7 +25,8 @@ person's account, which the gate learns from the kernel as its real uid.
   sound_route_show    ask what this account's router is to do
   file_list           ask for the entries of a directory, and the other file
                       requests: file_copy, file_share, file_unshare,
-                      file_delete, file_rename and file_open
+                      file_delete, file_rename, file_directory_make and
+                      file_open
   list__done          what the interpreter reported doing, from a request's output
   list__reason        why a request was refused or failed, from its output
 
@@ -96,6 +97,11 @@ UPDATED = ("Account-Tree was installed again after this program started, and the
 
 LOCK__ADMIT = threading.Lock()
 
+def is__admit_given_output():
+  "whether Man-In-Grey's admit takes fd__output, Man-In-Grey pass 1 and later"
+  import inspect
+  return "fd__output" in inspect.signature(Man_In_Grey.admit).parameters
+
 def admit__quiet(journal_bytes):
   """
   Invoke the request gate with the journal, keeping what the gate, the guard
@@ -103,22 +109,31 @@ def admit__quiet(journal_bytes):
   log anyway, and is handed back to be shown when the request fails.
   Returns (status ,result ,list__fd ,output).
 
-  Descriptors 1 and 2 belong to the whole process, so one request at a time
-  redirects them: a window or router asking from two threads at once would
-  otherwise leave each restoring the other's redirection, and the process
-  writing into a file already let go.
+  The gate is given a file of its own for its standard output and standard
+  error, so requests from several threads run at once: a files window
+  making a long transfer leaves another window, and the main window's
+  listings and polls, free to ask in the meantime.
+
+  A Man-In-Grey from before its pass 1 has no such parameter, and the gate
+  then writes on this process's descriptors 1 and 2, which are pointed at
+  the file for the length of the request. Those belong to the whole process,
+  so then one request at a time does it, and the others wait for it.
   """
   if not FPA__GATE__REQUEST.is_file():
     raise RequestError(f"the request gate is not installed at {FPA__GATE__REQUEST}; run Account-Tree_install")
-  with LOCK__ADMIT ,tempfile.TemporaryFile() as output:
-    sys.stdout.flush(); sys.stderr.flush()
-    saved = os.dup(1) ,os.dup(2)
-    os.dup2(output.fileno() ,1); os.dup2(output.fileno() ,2)
-    try:
-      status ,result ,list__fd = Man_In_Grey.admit(FPA__GATE__REQUEST ,journal_bytes)
-    finally:
-      os.dup2(saved[0] ,1); os.dup2(saved[1] ,2)
-      os.close(saved[0]); os.close(saved[1])
+  with tempfile.TemporaryFile() as output:
+    if is__admit_given_output():
+      status ,result ,list__fd = Man_In_Grey.admit(FPA__GATE__REQUEST ,journal_bytes ,fd__output=output.fileno())
+    else:
+      with LOCK__ADMIT:
+        sys.stdout.flush(); sys.stderr.flush()
+        saved = os.dup(1) ,os.dup(2)
+        os.dup2(output.fileno() ,1); os.dup2(output.fileno() ,2)
+        try:
+          status ,result ,list__fd = Man_In_Grey.admit(FPA__GATE__REQUEST ,journal_bytes)
+        finally:
+          os.dup2(saved[0] ,1); os.dup2(saved[1] ,2)
+          os.close(saved[0]); os.close(saved[1])
     output.seek(0)
     return status ,result ,list__fd ,output.read().decode("utf-8" ,"replace")
 
@@ -408,6 +423,14 @@ def file_delete(account_name ,list__path):
   """
   return request(f"the request to delete items of {account_name}" ,"file_delete"
                  ,[account_name ,list(list__path)])[1]
+
+def file_directory_make(account_name ,path):
+  """
+  Ask to make the directory path of account_name, under it. Returns output.
+  Raises RequestError.
+  """
+  return request(f"the request to make the directory {path} of {account_name}" ,"file_directory_make"
+                 ,[account_name ,path])[1]
 
 def file_rename(account_name ,path ,name):
   """

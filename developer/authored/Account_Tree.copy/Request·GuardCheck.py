@@ -32,6 +32,7 @@ the definition in Request·Language.py. They are LIST__CHECK:
                                       sharing account with its home mounted
                  file_delete          the account is the asking account or
                  file_rename          below it, with its home mounted
+                 file_directory_make
                  share_with           the sharing account and each member
                  share_remove         are the asking account or below it, on
                                       one storage, and no member is the
@@ -84,7 +85,7 @@ nothing in a journal can say who asks.
 The implementation of the requests is in Request·LibraryInstruction.py.
 """
 
-import os ,pwd ,re ,stat
+import os ,posixpath ,pwd ,re ,stat
 
 from Journal import has__control ,clean
 from Common import SEPARATOR ,valid_name
@@ -260,6 +261,21 @@ def check_language(list__instruction_view ,data ,constraint ,gate_invoking_accou
         list__problem.append(at + "an account is given twice")
       if value[0] in list__member:
         list__problem.append(at + f"{value[0]} is given as sharing with itself")
+  elif view.operation == "file_directory_make":
+    at = f"@{view.index} {view.operation}: "
+    value = literal(view)
+    problem = valid_name(value[0])
+    if problem:
+      list__problem.append(at + f"account {clean(repr(value[0]))}: {problem}")
+    problem = file_path__problem(value[1])
+    if problem:
+      list__problem.append(at + problem)
+    elif not value[1].rstrip("/"):
+      list__problem.append(at + "the home is there; give the new directory's path in it")
+    else:
+      problem = Transfer.file_name__problem(posixpath.basename(value[1].rstrip("/")))
+      if problem:
+        list__problem.append(at + clean(problem))
   elif view.operation == "file_rename":
     at = f"@{view.index} {view.operation}: "
     value = literal(view)
@@ -358,7 +374,7 @@ def check_record(list__instruction_view ,data ,constraint ,gate_invoking_account
           if below:
             found = [f"accounts below {value[0]} remain; deallocate them first: {', '.join(below)}"]
         list__problem += [at + p for p in found]
-      elif view.operation in ("file_share" ,"file_unshare" ,"file_delete" ,"file_rename"):
+      elif view.operation in ("file_share" ,"file_unshare" ,"file_delete" ,"file_rename" ,"file_directory_make"):
         account_name = value[0]
         if account_name != gate_invoking_account:
           list__problem += [at + p for p in record.account__below(system_db ,gate_invoking_account ,account_name)]

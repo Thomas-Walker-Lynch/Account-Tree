@@ -11,6 +11,8 @@ authority, from the account tree, before the interpreter runs any of this.
   delete        delete items of an account, under the account
   rename        give an item of an account a new name in its directory,
                 under the account
+  directory_make
+                make a directory of an account, under the account
   listing__of   list a directory of an account, read under the account
 
 A transfer is made by Eanpi's server, which serves every home: the
@@ -51,6 +53,7 @@ import cbor2
 
 import Kernel
 import Notice
+import Collation
 import FileSystem
 import Transfer·Delete as TD
 
@@ -333,7 +336,7 @@ def item__rename(fpa__item ,name ,dirpa__home):
   if dirpa != home and not dirpa.startswith(home + "/"):
     raise TransferError(f"{fpa__item} is not in the home, {dirpa__home}")
   old = posixpath.basename(fpa__item)
-  fd = os.open(dirpa ,os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+  fd = directory__open(dirpa)
   try:
     if not lstat__exists(fd ,old):
       raise TransferError(f"{fpa__item} is not there")
@@ -346,6 +349,17 @@ def item__rename(fpa__item ,name ,dirpa__home):
   finally:
     os.close(fd)
   return posixpath.join(dirpa ,name)
+
+def directory__open(dirpa):
+  "open the directory an item is in; its not being there, or not a directory, refused in words"
+  try:
+    return os.open(dirpa ,os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+  except FileNotFoundError:
+    raise TransferError(f"the directory {dirpa} is not there")
+  except NotADirectoryError:
+    raise TransferError(f"{dirpa} is not a directory")
+  except PermissionError:
+    raise TransferError(f"the account cannot open the directory {dirpa}")
 
 def lstat__exists(fd ,name):
   try:
@@ -373,6 +387,54 @@ def rename(account_name ,path ,name ,log):
 
 
 # --------------------------------------------------------------------------------
+# making a directory
+
+def directory__make(fpa__directory ,dirpa__home):
+  """
+  Under the account: make the directory fpa__directory, whose directory, links
+  in its path resolved, is to be in the home. It takes the permission bits
+  of the directory it is made in, given after it is made, as mkdir's are cut
+  by the account's umask; a setgid bit there is the kernel's to pass on.
+  Returns the new directory's path.
+  """
+  home = os.path.realpath(dirpa__home)
+  dirpa = os.path.realpath(posixpath.dirname(fpa__directory))
+  if dirpa != home and not dirpa.startswith(home + "/"):
+    raise TransferError(f"{fpa__directory} is not in the home, {dirpa__home}")
+  name = posixpath.basename(fpa__directory)
+  fd = directory__open(dirpa)
+  try:
+    if lstat__exists(fd ,name):
+      raise TransferError(f"the name {name} is taken in {dirpa}")
+    mode = os.fstat(fd).st_mode & 0o777
+    try:
+      os.mkdir(name ,0o700 ,dir_fd=fd)
+    except OSError as error:
+      raise TransferError(f"{fpa__directory}: {error.strerror}")
+    os.chmod(name ,mode ,dir_fd=fd ,follow_symlinks=False)
+  finally:
+    os.close(fd)
+  return posixpath.join(dirpa ,name)
+
+def directory_make(account_name ,path ,log):
+  """
+  Make the directory path of an account, its last component a new name in a
+  directory that is there, under the account, so the directory is one the
+  account could make itself, made through its home, which Eanpi serves.
+  Reports through log.
+  """
+  path = path.rstrip("/")
+  problem = file_name__problem(posixpath.basename(path))
+  if problem:
+    raise TransferError(problem)
+  entry = pwd.getpwnam(account_name)
+  path__in_home(entry ,path)
+  fpa = path__absolute(entry ,path)
+  fpa__made = run_under(entry ,directory__make ,fpa ,entry.pw_dir)
+  log.line("made" ,fpa__made ,"a directory")
+
+
+# --------------------------------------------------------------------------------
 # listing
 
 def listing__read(dirpa):
@@ -392,13 +454,27 @@ def listing__read(dirpa):
         except OSError:
           pass
       list__entry.append({"name": name ,"kind": kind ,"size": st.st_size ,"mtime": int(st.st_mtime)
-                          ,"mode": st.st_mode & 0o7777 ,"link": link})
+                          ,"mode": st.st_mode & 0o7777 ,"link": link ,"is__reach": is__reach(fd ,name ,st)})
   finally:
     os.close(fd)
-  # library order: one list, directories among the rest; a capital before the
-  # small letter of the same letter, not before another letter
-  list__entry.sort(key=lambda e: (e["name"].casefold() ,[c.islower() for c in e["name"]]))
+  list__entry.sort(key=lambda e: Collation.library_order(e["name"]))
   return list__entry
+
+def is__reach(fd ,name ,st):
+  """
+  Under the account listing: whether the entry is within its reach, which is
+  that it owns the entry, or can read it, and for a directory also pass
+  through it. A link is within reach: it is the account's to rename or
+  delete, whatever it leads to. What is out of reach is shown gray in the
+  files window, and cannot be chosen there.
+  """
+  if stat.S_ISLNK(st.st_mode) or st.st_uid == os.geteuid():
+    return True
+  mode = os.R_OK | (os.X_OK if stat.S_ISDIR(st.st_mode) else 0)
+  try:
+    return os.access(name ,mode ,dir_fd=fd ,follow_symlinks=False)
+  except OSError:
+    return False
 
 def listing__of(account_name ,path):
   """

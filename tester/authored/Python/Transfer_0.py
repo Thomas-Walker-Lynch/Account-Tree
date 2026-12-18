@@ -17,6 +17,9 @@ test it on real mounts.
                     refusals, and whether it was done
   transfer          the request it makes of the server, and a refusal passed
                     back as not done
+  file_name__problem, item__rename, directory__make, listing__read
+                    renaming, making a directory, and the reach and order of a
+                    listing, in a home made in a temporary directory
 
 Run from the tester role: Transfer_0.py run.
 """
@@ -134,6 +137,61 @@ def test_item__rename_0(io):
       ,escaped is not None and "not in the home" in escaped
       ,os.listdir(outside) == ["o.txt"]
     ])
+
+def test_directory__make_0(io):
+  """
+  directory__make in a home made in a temporary directory, run here rather
+  than under an account: a directory made with the bits of the one it is
+  in, whatever the umask; a name taken; a parent not there; and a parent
+  outside the home through a link.
+  """
+  import tempfile
+  with tempfile.TemporaryDirectory() as dirpa:
+    home = os.path.join(dirpa ,"home")
+    outside = os.path.join(dirpa ,"outside")
+    os.mkdir(home ,0o750); os.chmod(home ,0o750); os.mkdir(outside)
+    os.symlink(outside ,os.path.join(home ,"out"))
+    def refused(*argument):
+      try:
+        Transfer.directory__make(*argument)
+      except Transfer.TransferError as error:
+        return str(error)
+      return None
+    umask = os.umask(0o077)
+    try:
+      made = Transfer.directory__make(os.path.join(home ,"2026 move") ,home)
+    finally:
+      os.umask(umask)
+    mode = os.stat(made).st_mode & 0o777
+    taken = refused(os.path.join(home ,"2026 move") ,home)
+    missing = refused(os.path.join(home ,"nothere" ,"x") ,home)
+    escaped = refused(os.path.join(home ,"out" ,"x") ,home)
+    return Quantifier.all([
+      made == os.path.join(os.path.realpath(home) ,"2026 move")
+      ,mode == 0o750
+      ,taken is not None and "taken" in taken
+      ,missing is not None and "not there" in missing
+      ,escaped is not None and "not in the home" in escaped
+      ,os.listdir(outside) == []
+    ])
+
+def test_listing__read_0(io):
+  """
+  listing__read of a directory made here: library order, punctuation, then
+  digits, then letters, a capital before its small letter; and every entry
+  this process owns within reach.
+  """
+  import tempfile
+  with tempfile.TemporaryDirectory() as dirpa:
+    for name in ("banana" ,"Apple" ,"apple" ,"_draft" ,"-x" ,"2026 move" ,"a·b"):
+      open(os.path.join(dirpa ,name) ,"w").close()
+    os.chmod(os.path.join(dirpa ,"banana") ,0)
+    os.symlink("nowhere" ,os.path.join(dirpa ,"link"))
+    list__entry = Transfer.listing__read(dirpa)
+  return Quantifier.all([
+    [e["name"] for e in list__entry] == ["-x" ,"_draft" ,"2026 move" ,"a·b" ,"Apple" ,"apple" ,"banana" ,"link"]
+    ,all(e["is__reach"] for e in list__entry)
+  ])
 
 def test_result__report_refused_0(io):
   log = LogKept()

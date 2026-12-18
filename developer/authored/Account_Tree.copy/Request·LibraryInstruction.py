@@ -302,6 +302,12 @@ class LibraryInstruction:
     if not is__done:
       raise log.failure(f"deleting items of {account_name}")
 
+  def file_directory_make(self ,account_name ,file_path):
+    try:
+      Transfer.directory_make(account_name ,file_path ,LogInterpreter(self._log))
+    except Transfer.TransferError as error:
+      raise RequestError(f"making the directory {file_path} of {account_name}: {error}")
+
   def file_rename(self ,account_name ,file_path ,file_name):
     try:
       Transfer.rename(account_name ,file_path ,file_name ,LogInterpreter(self._log))
