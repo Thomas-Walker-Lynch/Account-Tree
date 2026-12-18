@@ -18,6 +18,7 @@ the definition in Request·Language.py. They are LIST__CHECK:
                a person uses, kept by Account-Tree; and for each request:
                  enter                the account is below it, active, and
                  window_open          has its home mounted
+                 command_run
                  file_open
                  file_list            each account is the asking account or
                  file_copy            below it, active, with its home mounted
@@ -113,6 +114,23 @@ def path__problem(value ,what):
     return f"{what} {value!r} is not in normal form"
   return None
 
+COMMAND__BYTE_MAX = 4096
+
+def command__problem(command):
+  """
+  Why a command for command_run cannot be run, or None. The command runs
+  under an account the asking account can enter, with that account's rights
+  alone, so what it says is not checked further: anything it does, a shell
+  entered in the account could do.
+  """
+  if not command.strip():
+    return "the command is empty"
+  if "\0" in command:
+    return "the command holds a NUL"
+  if len(command.encode("utf-8")) > COMMAND__BYTE_MAX:
+    return f"the command is longer than {COMMAND__BYTE_MAX} bytes"
+  return None
+
 def file_path__problem(value):
   "a path a file request names, absolute or from an account's home; empty is the home"
   if len(value) > FILE_PATH__LENGTH_MAX:
@@ -170,6 +188,18 @@ def check_language(list__instruction_view ,data ,constraint ,gate_invoking_accou
     list__problem += [f"@{view.index} window_open: {p}" for p in display__problem(display)]
     if not display["display"] and not display["wayland_display"]:
       list__problem.append(f"@{view.index} window_open: no display is given, so there is nothing to open the window on")
+  elif view.operation == "command_run":
+    account_name ,display ,command = literal(view)
+    at = f"@{view.index} command_run: "
+    problem = valid_name(account_name)
+    if problem:
+      list__problem.append(at + f"account {clean(repr(account_name))}: {problem}")
+    list__problem += [at + p for p in display__problem(display)]
+    if not display["display"] and not display["wayland_display"]:
+      list__problem.append(at + "no display is given, so a program run could show nothing")
+    problem = command__problem(command)
+    if problem:
+      list__problem.append(at + problem)
   elif view.operation == "make_child_account":
     account_name ,_ = literal(view)
     problem = valid_name(account_name) or (None if SEPARATOR in account_name else
@@ -354,7 +384,7 @@ def check_record(list__instruction_view ,data ,constraint ,gate_invoking_account
     for view in list__instruction_view:
       at = f"@{view.index} {view.operation}: "
       value = literal(view)
-      if view.operation in ("enter" ,"window_open" ,"file_open"):
+      if view.operation in ("enter" ,"window_open" ,"file_open" ,"command_run"):
         list__problem += [at + p for p in record.account__below(system_db ,gate_invoking_account ,value[0])]
       elif view.operation in ("file_list" ,"file_copy"):
         list__name = [value[0]] if view.operation == "file_list" else [value[0] ,value[2]]

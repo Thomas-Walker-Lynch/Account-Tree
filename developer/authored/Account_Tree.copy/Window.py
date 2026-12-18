@@ -82,7 +82,7 @@ SWITCH__SYMBOL = {"blank": "off" ,"gray": "on, and the grant does not reach the 
 # the windows the main window opens, by key, and the title of each
 WINDOW__TITLE = {"child": "child account" ,"make": "make" ,"share": "share" ,"sound": "sound" ,"files": "files"
                  ,"request": "request log" ,"patch": "patch panel" ,"weight": "input weights" ,"strength": "broadcast strength"
-                 ,"aware": "awareness"}
+                 ,"aware": "awareness" ,"settings": "settings"}
 # the windows the Sound window opens, each a part of the patch panel, in the
 # order of its buttons
 LIST__SOUND_WINDOW = ("patch" ,"weight" ,"strength" ,"aware")
@@ -468,9 +468,9 @@ def build_window_class(Gtk ,GLib):
 
 
   def list__account_below(name):
-    "the account name and the names of every account below it, depth first"
+    "the account name and the names of every account below it, depth first, the children of each in library order"
     result = [name]
-    for child in AccountTree.list__child_account(name):
+    for child in sorted(AccountTree.list__child_account(name) ,key=lambda c: library_order(c.name)):
       result += list__account_below(child.name)
     return result
 
@@ -648,10 +648,13 @@ def build_window_class(Gtk ,GLib):
           self.list.select_row(row)
 
     def rows(self):
-      row = self.list.get_first_child()
+      "the list's rows, in order; a menu shown over the list is its child too, and is not one"
+      index = 0
+      row = self.list.get_row_at_index(0)
       while row is not None:
         yield row
-        row = row.get_next_sibling()
+        index += 1
+        row = self.list.get_row_at_index(index)
 
     def fill(self):
       """
@@ -659,7 +662,9 @@ def build_window_class(Gtk ,GLib):
       library order among those of one time. An entry out of the account's
       reach is gray, and is neither chosen nor activated.
       """
-      box__clear(self.list)
+      # the rows alone: a menu shown over the list is its child too
+      for row in list(self.rows()):
+        self.list.remove(row)
       list__entry = sorted(self.list__entry ,key=lambda e: library_order(e["name"]))
       if self.order == "time":
         list__entry.sort(key=lambda e: -e["mtime"])
@@ -684,15 +689,26 @@ def build_window_class(Gtk ,GLib):
 
     def reload(self):
       """
-      List the directory again, after a request; when it is gone, as one
-      deleted or moved is, the nearest directory above it that can be listed.
+      List the directory again, after a request or when the window comes
+      forward; when it is gone, as one deleted or moved is, the nearest
+      directory above it that can be listed. What was selected stays selected
+      where it is still listed.
       """
       path = self.current
+      list__name = {entry["name"] for entry in self.list__entry__selected()}
+      is__listed = False
       while path:
-        if self.load(path ,is__quiet=True): return
+        if self.load(path ,is__quiet=True):
+          is__listed = True; break
         if path == "/": break
         path = posixpath.dirname(path)
-      self.load("")
+      if not is__listed:
+        self.load("")
+      # what was selected, where it is still listed and selectable
+      if path == self.current and list__name:
+        for row in self.rows():
+          if row.entry["name"] in list__name and row.get_selectable():
+            self.list.select_row(row)
 
     def on_activate(self ,listbox ,row):
       "a directory is entered; anything else is opened, as open does"
@@ -871,6 +887,9 @@ def build_window_class(Gtk ,GLib):
       self.paned.set_shrink_end_child(False)
       box.append(self.paned)
       self.transcript__height__restore(resource.state.size__of(SIZE__TRANSCRIPT))
+      # the window has been behind another since its panels were last listed
+      self.is__away = False
+      self.connect("notify::is-active" ,self.on_active)
       self.set_child(box)
       self.set_default_size(*(resource.state.size__of("files") or (1100 ,-1)))
       self.connect("close-request" ,self.on_close)
@@ -885,6 +904,20 @@ def build_window_class(Gtk ,GLib):
       state.size__set(SIZE__TRANSCRIPT ,self.scroller.get_width() ,self.scroller.get_height())
       self.resource.files__closed(self)
       return False
+
+    def on_active(self ,*_):
+      """
+      The window coming forward lists its panels again, keeping what is
+      selected that is still there, so what was deleted, moved or made in
+      another window or program in the meantime is shown as it is now, and a
+      vanished entry is not left to be chosen. Not while a request is running.
+      """
+      if not self.is_active():
+        self.is__away = True; return
+      if not self.is__away or not self.swap__button.get_sensitive(): return
+      self.is__away = False
+      for pane in self.pane:
+        pane.reload()
 
     def pane__place(self):
       "the source's drop-down and frame in the left column, the destination's in the right"
@@ -1186,7 +1219,7 @@ def build_window_class(Gtk ,GLib):
         window.present()
         return window
       builder = {"child": self.panel__child_account ,"make": self.panel__make ,"share": self.panel__share
-                 ,"sound": self.panel__sound ,"request": self.panel__request
+                 ,"sound": self.panel__sound ,"request": self.panel__request ,"settings": self.panel__settings
                  ,**{k: (lambda k=k: self.panel__sound_part(k)) for k in LIST__SOUND_WINDOW}}.get(key)
       if builder is None: return None
       window = PanelWindow(self ,key ,builder())
@@ -1297,14 +1330,55 @@ def build_window_class(Gtk ,GLib):
         relation = "login account"
       else:
         relation = f"child account of {parent}"
-      return self.label(f"<big><b>{escape(name)}</b></big>    {escape(relation)} · system uid {self.window_account.uid}"
-                        ,markup=True)
+      line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
+      label = self.label(f"<big><b>{escape(name)}</b></big>    {escape(relation)} · system uid {self.window_account.uid}"
+                         ,markup=True)
+      label.set_hexpand(True)
+      line.append(label)
+      settings = Gtk.Button(label="settings")
+      settings.set_tooltip_text("what this window does on a click with Shift held on a child account")
+      settings.connect("clicked" ,lambda b: self.window__open("settings"))
+      line.append(settings)
+      return line
+
+    def panel__settings(self):
+      """
+      The window's settings, kept in its state database for every window of
+      this account: what a click with Shift held on a child account's button
+      does. A terminal with the child's login shell, the default, or a command
+      run in the child, as the first thing the child's login shell does, with
+      no terminal: emacsclient -c, say, for an editor in place of a shell.
+      """
+      frame ,box = self.panel("Settings")
+      kind ,command = self.state.shift_click__of()
+      box.append(self.label("<b>Shift and a click on a child account</b>" ,markup=True))
+      terminal = Gtk.CheckButton(label="a terminal, with the child's login shell")
+      run = Gtk.CheckButton(label="run this command in the child, with no terminal:")
+      run.set_group(terminal)
+      (run if kind == "command" else terminal).set_active(True)
+      entry = Gtk.Entry(text=command ,placeholder_text='emacsclient -c -a ""' ,hexpand=True)
+      entry.set_tooltip_text("read as a line typed at the child's login shell; what it writes goes to the journal")
+      entry.set_sensitive(kind == "command")
+      def keep(*_):
+        is__command = run.get_active()
+        entry.set_sensitive(is__command)
+        text = entry.get_text().strip()
+        self.state.shift_click__set("command" if is__command and text else "terminal" ,text)
+      run.connect("toggled" ,keep)
+      entry.connect("changed" ,keep)
+      box.append(terminal)
+      box.append(self.row([run ,entry] ,is__expand=False))
+      box.append(self.label("A command runs as the first thing the child's login shell does, so it finds the programs a"
+                            " shell of the child would. It has no terminal: a program that needs one, as a shell does,"
+                            " belongs in the first choice. An empty command is the terminal." ,dim=True))
+      return frame
 
     def panel__child_light(self):
       """
       A button for each child account: clicked, it opens the child's window,
       running under the child, to go down the tree; clicked with Shift held,
-      it opens a shell in the child, in a new terminal. A number beside a name counts
+      it opens a shell in the child, in a new terminal, or runs the command
+      Settings gives in the child. A number beside a name counts
       the accounts below that child, at every depth; they are reached from
       the child's own window.
       """
@@ -1352,7 +1426,11 @@ def build_window_class(Gtk ,GLib):
       button.add_controller(gesture)
       def clicked(b):
         if held["shift"]:
-          self.enter(child)
+          kind ,command = self.state.shift_click__of()
+          if kind == "command" and command:
+            self.command__run(child ,command)
+          else:
+            self.enter(child)
         else:
           self.open_child_account(child)
       button.connect("clicked" ,clicked)
@@ -2288,6 +2366,10 @@ def build_window_class(Gtk ,GLib):
 
     def open_make(self ,group):
       MakeWindow(self.parent__for("make") ,group ,self).present()
+
+    def command__run(self ,child ,command):
+      "ask the request gate to run command in the child, as Settings gives it for Shift and a click"
+      self.request(f"run {command} in {child.name}" ,composer.command_run ,child.name ,command)
 
     def open_child_account(self ,child):
       "ask the request gate to start the child's window under the child"

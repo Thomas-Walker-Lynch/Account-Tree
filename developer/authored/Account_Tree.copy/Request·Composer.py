@@ -233,6 +233,15 @@ def enter(account_name ,display=None ,terminal_type=None):
                        ,terminal_type or os.environ.get("TERM") or "dumb"] ,"session")
   return value["pty"]
 
+def command_run(account_name ,command ,display=None):
+  """
+  Ask to run command in account_name, an account below this program's
+  account, in a session of it with no terminal, on this program's display.
+  Returns output. Raises RequestError.
+  """
+  return request(f"the request to run a command in {account_name}" ,"command_run"
+                 ,[account_name ,display if display is not None else display__here() ,command])[1]
+
 def window_open(account_name ,display=None):
   """
   Ask to open the window of account_name, an account below this program's

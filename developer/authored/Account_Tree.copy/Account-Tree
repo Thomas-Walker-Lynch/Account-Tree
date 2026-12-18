@@ -28,6 +28,12 @@ Usage: Account-Tree <command> [argument ...]
   resource             print the kinds of resource, and which the window can allocate
   current              print the current account, the one this program runs
                        under, absolutely, as ·Thomas·developer
+  run <account> <command ...>
+                       run the command, its words joined by spaces, in a
+                       session of <account>, an account below this one, with
+                       no terminal, on this display, as the first thing that
+                       account's login shell does; as the window's Shift-click
+                       does when Settings gives it a command
   enter <account>      start a login shell of <account>, an account below this
                        one, in this terminal; the shell, and every program started
                        from it, runs under <account>, and can open windows on
@@ -344,6 +350,22 @@ def command__enter(rest):
     Terminal.relay(fd__master)
   finally:
     os.close(fd__master)
+  return 0
+
+def command__run(rest):
+  if len(rest) < 2:
+    print("Error: run is given an account name, then the command." ,file=sys.stderr)
+    return 1
+  import Request·Composer as composer
+  name = account_name(rest[0])
+  if name is None:
+    return 1
+  try:
+    output = composer.command_run(name ," ".join(rest[1:]))
+  except composer.RequestError as error:
+    return request_error(error)
+  for line in composer.list__done(output):
+    print(line)
   return 0
 
 def is__confirmed(name ,rest ,what):
@@ -869,6 +891,7 @@ COMMAND = {
   "list": command__list,
   "resource": command__resource,
   "enter": command__enter,
+  "run": command__run,
   "current": command__current,
   "account": command__account,
   "share": command__share,

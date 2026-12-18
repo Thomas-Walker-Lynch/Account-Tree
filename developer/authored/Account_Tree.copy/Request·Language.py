@@ -18,6 +18,12 @@ who asked and what the account tree allows. A journal holds one request.
                        descriptor, which the asking program relays its own
                        terminal to.
   window_open(account_name ,display)
+  command_run(account_name ,display ,command)
+                       run command in a session of account_name, an account
+                       below the asking one, with no terminal, on display: the
+                       account's login shell runs it, as the first thing it
+                       does, so the command finds what a shell of the account
+                       would
                        start the resource window of account_name, a child
                        account below the account that asked, running under
                        account_name, on the asking account's display, which
@@ -212,6 +218,7 @@ DEFINITION = {
     ,["file_path" ,"text"]
     ,["list__file_path" ,["list" ,"text"]]
     ,["file_name" ,"text"]
+    ,["command" ,"text"]
     ,["file_option" ,["dictionary" ,["exist" ,"text"] ,["merge" ,"text"] ,["is__move" ,"boolean"]]]
     ,["file_entry" ,["dictionary" ,["name" ,"text"] ,["kind" ,"text"] ,["size" ,"integer"] ,["mtime" ,"integer"]
                      ,["mode" ,"integer"] ,["link" ,"text"] ,["is__reach" ,"boolean"]]]
@@ -220,6 +227,7 @@ DEFINITION = {
   ,"list__format": [
     ["format__enter" ,["in" ,"account_name"] ,["in" ,"display"] ,["in" ,"terminal_type"] ,["out" ,"session"]]
     ,["format__window_open" ,["in" ,"account_name"] ,["in" ,"display"]]
+    ,["format__command_run" ,["in" ,"account_name"] ,["in" ,"display"] ,["in" ,"command"]]
     ,["format__make_child_account" ,["in" ,"account_name"] ,["out" ,"made"]]
     ,["format__account" ,["in" ,"account_name"]]
     ,["format__share" ,["in" ,"account_name"] ,["in" ,"list__account_name"]]
@@ -252,6 +260,7 @@ DEFINITION = {
   ,"map__instruction": {
     "enter": "format__enter"
     ,"window_open": "format__window_open"
+    ,"command_run": "format__command_run"
     ,"make_child_account": "format__make_child_account"
     ,"deallocate": "format__account"
     ,"share_with": "format__share"

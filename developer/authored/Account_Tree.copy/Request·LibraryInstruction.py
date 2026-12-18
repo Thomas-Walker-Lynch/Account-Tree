@@ -216,6 +216,20 @@ class LibraryInstruction:
     self._log("opened" ,f"the window of {child.pw_name}, under {child.pw_name}, as the unit {unit}.service;"
               f" what it writes is read with journalctl -u {unit}")
 
+  def command_run(self ,account_name ,display ,command):
+    """
+    The command runs as a session of the account, as window_open's window
+    does, with no terminal: the account's login shell runs it, by eval, so it
+    is read as a line typed at that shell would be. What it writes goes to
+    the journal, under the unit's name.
+    """
+    child = sa.system_account(account_name)
+    if child is None:
+      raise RequestError(f"there is no system account {account_name}")
+    unit = self.session__start(child ,display ,"command" ,'eval "$0"' ,command)
+    self._log("ran" ,f"{command} under {child.pw_name}, as the unit {unit}.service;"
+              f" what it writes is read with journalctl -u {unit}")
+
   def session__start(self ,child ,display ,what ,script ,argument):
     """
     Start a session of the child account with no terminal, on display, given

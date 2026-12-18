@@ -20,6 +20,10 @@ account, so the account owns the file. It holds:
                  that exists, and merge's choice. It replaces file_option,
                  whose three check boxes went with the transfer Eanpi
                  replaced; that table is dropped
+  setting_shift_click
+                 what a click with Shift held on a child account's button
+                 does: kind terminal, a terminal with the child's shell, or
+                 kind command, the command given, run in the child
 
 A database that cannot be opened, as on a home not mounted, leaves the
 window without its memory and nothing else: is__open says so, and every
@@ -59,6 +63,10 @@ CREATE TABLE IF NOT EXISTS transfer_option(
   id INTEGER PRIMARY KEY CHECK (id = 1),
   exist TEXT NOT NULL,
   merge TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS setting_shift_click(
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  kind TEXT NOT NULL CHECK (kind IN ('terminal' ,'command')),
+  command TEXT NOT NULL);
 """
 
 def now():
@@ -175,6 +183,15 @@ class WindowState:
     if not list__row: return None
     exist ,merge = list__row[0]
     return {"exist": exist ,"merge": merge}
+
+  def shift_click__of(self):
+    "(kind ,command): what Shift and a click on a child's button does; a terminal when nothing is kept"
+    list__row = self.rows("SELECT kind ,command FROM setting_shift_click WHERE id = 1")
+    return tuple(list__row[0]) if list__row else ("terminal" ,"")
+
+  def shift_click__set(self ,kind ,command):
+    self.write("INSERT INTO setting_shift_click(id ,kind ,command) VALUES (1 ,? ,?)"
+               " ON CONFLICT(id) DO UPDATE SET kind = excluded.kind ,command = excluded.command" ,kind ,command)
 
   def option__set(self ,option):
     self.write("INSERT INTO transfer_option(id ,exist ,merge) VALUES (1 ,? ,?)"
