@@ -140,6 +140,11 @@ who asked and what the account tree allows. A journal holds one request.
                        delete each item of account_name, the asking account or
                        one below it, and everything below the item, for good,
                        under account_name; see Transfer.delete
+  file_rename(account_name ,file_path ,file_name)
+                       give the item file_path of account_name, the asking
+                       account or one below it, the name file_name in its own
+                       directory, under account_name; a name already there is
+                       not replaced. See Transfer.rename
   file_open(account_name ,file_path ,display)
                        open a file of account_name with the program the desktop
                        gives its kind, xdg-open, started as a session of
@@ -200,6 +205,7 @@ DEFINITION = {
     ,["list__sound_health" ,["list" ,"sound_health"]]
     ,["file_path" ,"text"]
     ,["list__file_path" ,["list" ,"text"]]
+    ,["file_name" ,"text"]
     ,["file_option" ,["dictionary" ,["exist" ,"text"] ,["merge" ,"text"] ,["is__move" ,"boolean"]]]
     ,["file_entry" ,["dictionary" ,["name" ,"text"] ,["kind" ,"text"] ,["size" ,"integer"] ,["mtime" ,"integer"]
                      ,["mode" ,"integer"] ,["link" ,"text"]]]
@@ -233,6 +239,7 @@ DEFINITION = {
     ,["format__file_share" ,["in" ,"account_name"] ,["in" ,"list__file_path"] ,["in" ,"list__account_name"]]
     ,["format__file_unshare" ,["in" ,"account_name"] ,["in" ,"list__file_path"]]
     ,["format__file_delete" ,["in" ,"account_name"] ,["in" ,"list__file_path"]]
+    ,["format__file_rename" ,["in" ,"account_name"] ,["in" ,"file_path"] ,["in" ,"file_name"]]
   ]
   ,"list__result": ["session" ,"made" ,"sound" ,"route" ,"file_listing" ,"list__sound_health" ,"list__account_name"]
   ,"map__instruction": {
@@ -274,5 +281,6 @@ DEFINITION = {
     ,"file_share": "format__file_share"
     ,"file_unshare": "format__file_unshare"
     ,"file_delete": "format__file_delete"
+    ,"file_rename": "format__file_rename"
   }
 }

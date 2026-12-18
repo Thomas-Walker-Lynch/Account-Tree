@@ -86,6 +86,7 @@ WINDOW__TITLE = {"child": "child account" ,"make": "make" ,"share": "share" ,"so
 # the windows the Sound window opens, each a part of the patch panel, in the
 # order of its buttons
 LIST__SOUND_WINDOW = ("patch" ,"weight" ,"strength" ,"aware")
+SIZE__TRANSCRIPT = "files·transcript"   # the files window's transcript, whose height its divider sets
 SECOND__AWARE = 5     # how often the Awareness window reads the routers' reports while it is open
 # the items named in the question a delete asks, before "and <n> more"
 DELETE__SHOWN = 12
@@ -293,7 +294,7 @@ def router__ensure():
 
 def build_window_class(Gtk ,GLib):
   import Request·Composer as composer
-  from gi.repository import Pango
+  from gi.repository import Pango ,Gdk
 
   def box__clear(box):
     child = box.get_first_child()
@@ -484,6 +485,22 @@ def build_window_class(Gtk ,GLib):
         return f"{size} {unit}" if unit == "B" else f"{size:.1f} {unit}"
       size /= 1000
 
+  def entry__detail(entry ,account_name ,directory):
+    "(label ,value) lines of what a listing says of an entry, for its details"
+    mode = entry["mode"]
+    letter = "".join(c if mode & bit else "-" for c ,bit in zip("rwxrwxrwx" ,(0o400 ,0o200 ,0o100 ,0o040 ,0o020 ,0o010 ,0o004 ,0o002 ,0o001)))
+    list__line = [("name" ,entry["name"]) ,("kind" ,entry["kind"]) ,("account" ,account_name)
+                  ,("in" ,directory or "the home")]
+    if entry["kind"] == "file":
+      list__line.append(("size" ,f"{entry['size']:,} bytes" + (f", {size__text(entry['size'])}" if entry["size"] >= 1000 else "")))
+    if entry["link"]:
+      list__line.append(("leads to" ,entry["link"]))
+    if entry["kind"] != "link":
+      list__line.append(("permission" ,f"{letter}  ({mode:04o})"))
+      list__line.append(("shared" ,"open to the account's group" if mode & 0o040 else "no"))
+    list__line.append(("modified" ,time.strftime("%Y-%m-%d %H:%M:%S UTC" ,time.gmtime(entry["mtime"]))))
+    return list__line
+
   def count__text(count):
     return f"{count} item" + ("" if count == 1 else "s")
 
@@ -491,7 +508,11 @@ def build_window_class(Gtk ,GLib):
     """
     One panel of the files window: an account, chosen among the window
     account and those below it, a directory of it, and its entries, read with
-    file_list under that account. A directory is entered by activating it.
+    file_list under that account. A directory is entered by activating it, a
+    file opened; the right button on an entry offers open, rename and
+    details. The path is shown from the account's home, which the empty path
+    is. The window places the account's drop-down, account, above the panel's
+    frame, frame, so swap sits between the two drop-downs.
 
     The files of an account are read under the account that owns them. So a
     directory in the home of another of the window's accounts, reached by
@@ -505,7 +526,7 @@ def build_window_class(Gtk ,GLib):
     def __init__(self ,window ,list__name ,index ,kept=None):
       self.window = window
       self.list__name = list__name
-      self.frame ,box = self.panel("")
+      self.frame ,box = self.panel(None)
       self.account_name = list__name[min(index ,len(list__name) - 1)]
       # the account and directory this panel showed when the window last closed
       path__kept = ""
@@ -518,10 +539,10 @@ def build_window_class(Gtk ,GLib):
       self.account.set_tooltip_text("the account whose files are shown; opening a directory in another account's home"
                                     " changes it to that account")
       self.account.connect("notify::selected" ,self.on_account)
-      box.append(self.account)
-      self.path = Gtk.Entry()
+      self.account.set_hexpand(True)
+      self.path = Gtk.Entry(placeholder_text="the home")
       self.path.set_hexpand(True)
-      self.path.set_tooltip_text("a directory: from the account's home, or absolute; Enter reads it")
+      self.path.set_tooltip_text("a directory, from the account's home; empty is the home; Enter reads it")
       self.path.connect("activate" ,lambda e: self.load(e.get_text().strip()))
       up = Gtk.Button(label="up")
       up.set_tooltip_text("the directory above, up to the account's home")
@@ -532,6 +553,9 @@ def build_window_class(Gtk ,GLib):
       box.append(self.row([self.path ,up ,home] ,is__expand=False))
       self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.MULTIPLE ,activate_on_single_click=False)
       self.list.connect("row-activated" ,self.on_activate)
+      click = Gtk.GestureClick(button=3)
+      click.connect("pressed" ,self.on_right_press)
+      self.list.add_controller(click)
       scroller = Gtk.ScrolledWindow(min_content_height=320 ,min_content_width=380 ,vexpand=True ,hexpand=True)
       scroller.set_child(self.list)
       box.append(scroller)
@@ -541,6 +565,15 @@ def build_window_class(Gtk ,GLib):
     def home(self):
       "the home of the account shown, where Eanpi serves it"
       return posixpath.join("/home" ,self.account_name)
+
+    def path__shown(self):
+      "the directory listed, from the account's home: empty for the home itself"
+      home = self.home()
+      if not self.current or self.current == home:
+        return ""
+      if self.current.startswith(home + "/"):
+        return self.current[len(home) + 1:]
+      return self.current
 
     def up(self):
       "the directory above, unless this is the home, which a panel does not go above"
@@ -576,11 +609,11 @@ def build_window_class(Gtk ,GLib):
         if not is__quiet:
           self.window.report(f"list {path or 'the home'} of {name}" ,refusal__lines(error))
         self.account__show()
-        self.path.set_text(self.current)
+        self.path.set_text(self.path__shown())
         return False
       self.account_name ,self.current = name ,listing["path"]
       self.account__show()
-      self.path.set_text(self.current)
+      self.path.set_text(self.path__shown())
       box__clear(self.list)
       for entry in sorted(listing["list__entry"] ,key=lambda e: library_order(e["name"])):
         text = entry["name"] + ("/" if entry["kind"] == "directory" else "")
@@ -612,14 +645,75 @@ def build_window_class(Gtk ,GLib):
       self.load("")
 
     def on_activate(self ,listbox ,row):
+      "a directory is entered; anything else is opened, as open does"
       if row.entry["kind"] == "directory":
         self.load(posixpath.join(self.current ,row.entry["name"]))
+      else:
+        self.window.open__entry(self ,row.entry)
+
+    def on_right_press(self ,gesture ,count ,x ,y):
+      """
+      The right button on an entry: the entry is selected, alone unless it
+      was already among those selected, and its menu shown where pressed.
+      """
+      row = self.list.get_row_at_y(int(y))
+      if row is None: return
+      if not row.is_selected():
+        self.list.unselect_all()
+        self.list.select_row(row)
+      entry = row.entry
+      list__item = [
+        ("open" ,True ,lambda: self.window.open__entry(self ,entry))
+        ,("rename ..." ,True ,lambda: self.rename__ask(entry))
+        ,("details" ,True ,lambda: self.details__show(entry ,x ,y))
+      ]
+      self.popover__at(self.window.resource.menu__popover(list__item) ,x ,y)
+
+    def popover__at(self ,popover ,x ,y):
+      "show popover pointing at x ,y of the list; it is let go when it closes"
+      popover.set_parent(self.list)
+      rectangle = Gdk.Rectangle()
+      rectangle.x ,rectangle.y ,rectangle.width ,rectangle.height = int(x) ,int(y) ,1 ,1
+      popover.set_pointing_to(rectangle)
+      popover.set_position(Gtk.PositionType.BOTTOM)
+      popover.connect("closed" ,lambda p: GLib.idle_add(lambda: p.unparent() and False))
+      popover.popup()
+
+    def rename__ask(self ,entry):
+      "ask for the entry's new name, offering the old one with the part before its extension chosen"
+      name = entry["name"]
+      where = self.path__shown() or "the home"
+      ask = AskWindow(self.window ,f"rename {name}" ,f"A new name for {name}, in {where} of {self.account_name}:"
+                      ,"Rename" ,lambda new: self.window.rename(self ,entry ,new))
+      ask.text.set_text(name)
+      dot = name.rfind(".")
+      ask.present()
+      # once shown: the entry's focus has chosen all of it by then
+      GLib.idle_add(lambda: ask.text.select_region(0 ,dot if dot > 0 else len(name)) and False)
+
+    def details__show(self ,entry ,x ,y):
+      "the entry's details, as the listing read them, in a popover where the menu was"
+      popover = Gtk.Popover()
+      grid = Gtk.Grid(column_spacing=PAD*2 ,row_spacing=2 ,margin_top=PAD ,margin_bottom=PAD ,margin_start=PAD ,margin_end=PAD)
+      for index ,(key ,value) in enumerate(entry__detail(entry ,self.account_name ,self.path__shown())):
+        grid.attach(Gtk.Label(label=key ,xalign=1 ,css_classes=["dim-label"]) ,0 ,index ,1 ,1)
+        value__label = Gtk.Label(label=value ,xalign=0 ,selectable=True)
+        grid.attach(value__label ,1 ,index ,1 ,1)
+      popover.set_child(grid)
+      self.popover__at(popover ,x ,y)
+      # the first label takes the focus, and with it all its text chosen; none is chosen until the person does
+      first = grid.get_child_at(1 ,0)
+      GLib.idle_add(lambda: first.select_region(0 ,0) and False)
 
     def list__entry__selected(self):
       return [row.entry for row in self.list.get_selected_rows()]
 
     def list__selected(self):
       return [posixpath.join(self.current ,entry["name"]) for entry in self.list__entry__selected()]
+
+  def is__refusal(list__line):
+    "whether a report says something was not done"
+    return any(line.startswith(("not done" ,"placed nothing" ,"deleted nothing")) for line in list__line)
 
   def refusal__lines(error):
     "a refused request's report: that it was not done, then why"
@@ -631,16 +725,20 @@ def build_window_class(Gtk ,GLib):
     accounts below it. The panel on the left is the source, the one on the
     right the destination: every button acts on what is selected in the
     source, and copy, move and share go to the destination's directory or
-    account. swap exchanges the two panels, each with its account, its
-    directory and what is selected in it, so what was found on the right can
-    be acted on.
+    account. swap, between the two panels' account drop-downs, exchanges the
+    panels, each with its account, its directory and what is selected in it,
+    so what was found on the right can be acted on. An entry is opened by
+    activating it, and renamed from its right button menu.
 
     Each copy or move is a file_copy request, made by Eanpi's server as at
     one instant: what programs do to the items or the destination directory
     meanwhile waits for it, and a file held open refuses it, naming the file.
     The options say what happens to an item that exists at the destination.
     A request runs in a thread of its own, so the window stays responsive;
-    its report is shown below.
+    its report is added at the foot of the transcript below, red when it was
+    not done, and the transcript kept scrolled to its end. The divider above
+    the transcript is dragged to give it more room, and kept for the next
+    opening.
 
     The panels show the homes of the window account and the accounts below
     it, the accounts whose files a transfer from this window can move: a
@@ -656,42 +754,59 @@ def build_window_class(Gtk ,GLib):
       box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL ,spacing=PAD,
         margin_top=PAD ,margin_bottom=PAD ,margin_start=PAD ,margin_end=PAD)
       self.text = Gtk.TextView(editable=False ,cursor_visible=False ,wrap_mode=Gtk.WrapMode.WORD_CHAR)
+      buffer = self.text.get_buffer()
+      buffer.create_tag("refused" ,foreground="#e05252")
+      # stays at the end as text is added there: the transcript scrolls to it
+      self.mark__end = buffer.create_mark("end" ,buffer.get_end_iter() ,False)
       # the source, then the destination; swap reverses the list
       self.pane = [FilePane(self ,list__name ,0 ,resource.state.pane__of(0))
                    ,FilePane(self ,list__name ,1 ,resource.state.pane__of(1))]
       self.middle = Gtk.Box(orientation=Gtk.Orientation.VERTICAL ,spacing=PAD ,valign=Gtk.Align.CENTER)
       self.list__button = []
+      def button__make(text ,action ,tooltip):
+        button = Gtk.Button(label=text)
+        button.set_tooltip_text(tooltip)
+        button.connect("clicked" ,lambda b ,a=action: a())
+        self.list__button.append(button)
+        return button
+      self.swap__button = button__make("⇄ swap" ,self.swap ,"exchange the two panels, with what is selected in each:"
+                                       " the destination becomes the source")
       for group in ((("copy →" ,self.copy ,"copy what is selected in the source into the destination's directory")
                      ,("move →" ,self.move ,"move what is selected in the source into the destination's directory")
                      ,("share →" ,self.share ,"share the source account with the destination account, and open what is"
                        " selected to the source account's group, so the destination account, and every other account the"
                        " source account shares with, can read it"))
-                    ,(("⇄ swap" ,self.swap ,"exchange the two panels, with what is selected in each: the destination"
-                       " becomes the source"),)
                     ,(("open" ,self.open ,"open the file selected in the source with the program the desktop gives its kind,"
                        " under the file's account")
                       ,("unshare" ,self.unshare ,"take every group permission from what is selected in the source, and all"
                         " below it; the shares stay")
                       ,("delete" ,self.delete ,"delete what is selected in the source, and all below it, for good; asks first"))):
-        if self.list__button:
+        if self.middle.get_first_child() is not None:
           self.middle.append(Gtk.Separator(margin_top=PAD ,margin_bottom=PAD))
         for text ,action ,tooltip in group:
-          button = Gtk.Button(label=text)
-          button.set_tooltip_text(tooltip)
-          button.connect("clicked" ,lambda b ,a=action: a())
-          self.middle.append(button)
-          self.list__button.append(button)
-      self.line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
-      self.line.append(self.pane[0].frame)
-      self.line.append(self.middle)
-      self.line.append(self.pane[1].frame)
-      self.pane__title()
-      box.append(self.line)
-      box.append(self.panel__option())
+          self.middle.append(button__make(text ,action ,tooltip))
+      # the panels: each one's role, then its account and swap between them, then its directory
+      self.grid = Gtk.Grid(column_spacing=PAD ,row_spacing=PAD)
+      for column ,role in ((0 ,"Source") ,(2 ,"Destination")):
+        self.grid.attach(self.label(f"<b>{role}</b>" ,markup=True) ,column ,0 ,1 ,1)
+      self.grid.attach(self.swap__button ,1 ,1 ,1 ,1)
+      self.grid.attach(self.middle ,1 ,2 ,1 ,1)
+      self.pane__place()
+      top = Gtk.Box(orientation=Gtk.Orientation.VERTICAL ,spacing=PAD)
+      top.append(self.grid)
+      top.append(self.panel__option())
       self.text.add_css_class("account-tree-text")
-      scroller = Gtk.ScrolledWindow(min_content_height=120)
-      scroller.set_child(self.text)
-      box.append(scroller)
+      self.scroller = Gtk.ScrolledWindow(min_content_height=80)
+      self.scroller.set_child(self.text)
+      self.paned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL ,wide_handle=True ,vexpand=True)
+      self.paned.set_start_child(top)
+      self.paned.set_end_child(self.scroller)
+      self.paned.set_resize_start_child(True)
+      self.paned.set_resize_end_child(False)
+      self.paned.set_shrink_start_child(False)
+      self.paned.set_shrink_end_child(False)
+      box.append(self.paned)
+      self.transcript__height__restore(resource.state.size__of(SIZE__TRANSCRIPT))
       self.set_child(box)
       self.set_default_size(*(resource.state.size__of("files") or (1100 ,-1)))
       self.connect("close-request" ,self.on_close)
@@ -703,20 +818,38 @@ def build_window_class(Gtk ,GLib):
         state.pane__set(index ,pane.account_name ,pane.current)
       state.option__set({"exist": self.exist() ,"merge": self.merge()})
       state.size__set("files" ,self.get_width() ,self.get_height())
+      state.size__set(SIZE__TRANSCRIPT ,self.scroller.get_width() ,self.scroller.get_height())
       self.resource.window__closed("files")
       return False
 
-    def pane__title(self):
-      self.pane[0].frame.set_label("Source")
-      self.pane[1].frame.set_label("Destination")
+    def pane__place(self):
+      "the source's drop-down and frame in the left column, the destination's in the right"
+      for column ,pane in ((0 ,self.pane[0]) ,(2 ,self.pane[1])):
+        for widget in (pane.account ,pane.frame):
+          if widget.get_parent() is not None:
+            self.grid.remove(widget)
+        self.grid.attach(pane.account ,column ,1 ,1 ,1)
+        self.grid.attach(pane.frame ,column ,2 ,1 ,1)
 
     def swap(self):
       "exchange the panels; each keeps its account, its directory, what is selected in it and where it is scrolled to"
       self.pane.reverse()
-      self.line.reorder_child_after(self.pane[0].frame ,None)
-      self.line.reorder_child_after(self.middle ,self.pane[0].frame)
-      self.line.reorder_child_after(self.pane[1].frame ,self.middle)
-      self.pane__title()
+      self.pane__place()
+
+    def transcript__height__restore(self ,kept):
+      """
+      Once the divider's range is known, place it so the transcript has the
+      height it had when the window last closed.
+      """
+      if kept is None: return
+      height = kept[1]
+      handler = []
+      def place(paned ,_):
+        maximum = paned.get_property("max-position")
+        if maximum <= 0: return
+        paned.set_position(max(paned.get_property("min-position") ,maximum - height))
+        paned.disconnect(handler[0])
+      handler.append(self.paned.connect("notify::max-position" ,place))
 
     def radio(self ,box ,list__value ,default ,tooltip):
       "a group of radio buttons; returns a function giving the value chosen"
@@ -754,10 +887,17 @@ def build_window_class(Gtk ,GLib):
       return frame
 
     def note(self ,what ,list__line):
-      "shown here only: a word about using the window, not a request"
+      """
+      Add a report at the foot of the transcript, and scroll to it; a report
+      of something not done is red, what and every line of it.
+      """
       buffer = self.text.get_buffer()
-      buffer.insert(buffer.get_end_iter() ,what + "\n" + "".join(f"  {line}\n" for line in list__line))
-      GLib.idle_add(lambda: self.text.scroll_to_mark(buffer.get_insert() ,0 ,False ,0 ,0) and False)
+      text = what + "\n" + "".join(f"  {line}\n" for line in list__line)
+      if is__refusal(list__line):
+        buffer.insert_with_tags_by_name(buffer.get_end_iter() ,text ,"refused")
+      else:
+        buffer.insert(buffer.get_end_iter() ,text)
+      GLib.idle_add(lambda: self.text.scroll_to_mark(self.mark__end ,0.0 ,True ,0.0 ,1.0) and False)
 
     def report(self ,what ,list__line):
       "a request's report: shown here, and kept in the main window's request log"
@@ -850,16 +990,27 @@ def build_window_class(Gtk ,GLib):
       return False
 
     def open(self):
-      pane = self.pane[0]
-      list__path = self.list__source("open")
-      if not list__path: return
-      if len(list__path) != 1:
+      list__entry = self.pane[0].list__entry__selected()
+      if not self.list__source("open"): return
+      if len(list__entry) != 1:
         self.note("open" ,["select one file to open"]); return
-      what = f"open {list__path[0]} of {pane.account_name}"
+      self.open__entry(self.pane[0] ,list__entry[0])
+
+    def open__entry(self ,pane ,entry):
+      "open an entry of a panel, either one, under its account"
+      path = posixpath.join(pane.current ,entry["name"])
+      what = f"open {path} of {pane.account_name}"
       try:
-        self.report(what ,composer.list__done(composer.file_open(pane.account_name ,list__path[0])) or ["done"])
+        self.report(what ,composer.list__done(composer.file_open(pane.account_name ,path)) or ["done"])
       except composer.RequestError as error:
         self.report(what ,refusal__lines(error))
+
+    def rename(self ,pane ,entry ,name):
+      "rename an entry of a panel, either one, under its account"
+      if not name or name == entry["name"]: return
+      path = posixpath.join(pane.current ,entry["name"])
+      self.in_thread(f"rename {entry['name']} of {pane.account_name} to {name}"
+                     ,lambda: composer.file_rename(pane.account_name ,path ,name))
 
 
   class PanelWindow(Gtk.Window):
@@ -913,6 +1064,8 @@ def build_window_class(Gtk ,GLib):
       self.aware__timer = None
       self.request__text = None
       self.request__buffer = Gtk.TextBuffer()
+      self.request__buffer.create_tag("refused" ,foreground="#e05252")
+      self.request__end = self.request__buffer.create_mark("end" ,self.request__buffer.get_end_iter() ,False)
       self.list__light__name = []
 
       box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL ,spacing=PAD,
@@ -1028,10 +1181,14 @@ def build_window_class(Gtk ,GLib):
 
     def log__append(self ,stamp ,what ,list__line):
       buffer = self.request__buffer
-      buffer.insert(buffer.get_end_iter() ,f"{stamp}  {what}\n" + "".join(f"  {line}\n" for line in list__line))
+      text = f"{stamp}  {what}\n" + "".join(f"  {line}\n" for line in list__line)
+      if is__refusal(list__line):
+        buffer.insert_with_tags_by_name(buffer.get_end_iter() ,text ,"refused")
+      else:
+        buffer.insert(buffer.get_end_iter() ,text)
       if self.request__text is not None:
-        text = self.request__text
-        GLib.idle_add(lambda: text.scroll_to_mark(buffer.get_insert() ,0 ,False ,0 ,0) and False)
+        view = self.request__text
+        GLib.idle_add(lambda: view.scroll_to_mark(self.request__end ,0.0 ,True ,0.0 ,1.0) and False)
 
     def request__load(self):
       "the requests kept from earlier openings, into the log"

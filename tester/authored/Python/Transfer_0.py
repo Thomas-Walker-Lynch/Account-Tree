@@ -86,17 +86,71 @@ def test_result__report_done_0(io):
     ,not log.list__error
   ])
 
+def test_file_name__problem_0(io):
+  "the names a rename takes: one component, not . or .., no control character, at most 255 bytes"
+  return Quantifier.all([
+    Transfer.file_name__problem("report (1).txt") is None
+    ,Transfer.file_name__problem(".bashrc") is None
+    ,Transfer.file_name__problem("名前.txt") is None
+    ,Transfer.file_name__problem("") is not None
+    ,Transfer.file_name__problem(".") is not None
+    ,Transfer.file_name__problem("..") is not None
+    ,Transfer.file_name__problem("a/b") is not None
+    ,Transfer.file_name__problem("a\nb") is not None
+    ,Transfer.file_name__problem("x" * 256) is not None
+    ,Transfer.file_name__problem("名" * 86) is not None   # 258 bytes in UTF-8
+  ])
+
+def test_item__rename_0(io):
+  """
+  item__rename in a home made in a temporary directory, run here rather than
+  under an account: a rename, a name taken, an item not there, and an item
+  whose directory, through a link, is outside the home.
+  """
+  import tempfile
+  with tempfile.TemporaryDirectory() as dirpa:
+    home = os.path.join(dirpa ,"home")
+    outside = os.path.join(dirpa ,"outside")
+    os.mkdir(home); os.mkdir(outside)
+    for name in ("a.txt" ,"taken.txt"):
+      open(os.path.join(home ,name) ,"w").close()
+    open(os.path.join(outside ,"o.txt") ,"w").close()
+    os.symlink(outside ,os.path.join(home ,"out"))
+    def refused(*argument):
+      try:
+        Transfer.item__rename(*argument)
+      except Transfer.TransferError as error:
+        return str(error)
+      return None
+    renamed = Transfer.item__rename(os.path.join(home ,"a.txt") ,"b.txt" ,home)
+    taken = refused(os.path.join(home ,"b.txt") ,"taken.txt" ,home)
+    missing = refused(os.path.join(home ,"missing.txt") ,"z" ,home)
+    escaped = refused(os.path.join(home ,"out" ,"o.txt") ,"p.txt" ,home)
+    return Quantifier.all([
+      renamed == os.path.join(os.path.realpath(home) ,"b.txt")
+      ,sorted(os.listdir(home)) == ["b.txt" ,"out" ,"taken.txt"]
+      ,taken is not None and "taken" in taken
+      ,missing is not None and "not there" in missing
+      ,escaped is not None and "not in the home" in escaped
+      ,os.listdir(outside) == ["o.txt"]
+    ])
+
 def test_result__report_refused_0(io):
   log = LogKept()
   reply = {"status": "refused" ,"placed": [] ,"dropped": [] ,"skipped": [] ,"link": [] ,"bit": []
-           ,"refusal": [{"reason": "attached" ,"entry": "workspace/a" ,"detail": "open by thread 7, uid 2002"}
-                        ,{"reason": "made_up" ,"entry": "" ,"detail": ""}]}
+           ,"refusal": [{"reason": "attached" ,"entry": "workspace/a"
+                         ,"detail": "by nautilus, pid 7, under alice (uid 2002), through /home/alice"}
+                        ,{"reason": "made_up" ,"entry": "" ,"detail": ""}
+                        ,{"reason": "permission" ,"entry": "workspace/b" ,"detail": "no write permission"}]}
   is__done = Transfer.result__report(reply ,Entry("alice" ,"/home/alice") ,ENTRY ,"move" ,"id-2" ,log)
   return Quantifier.all([
     is__done is False
-    ,log.list__error[0] == ("attached" ,"workspace/a: held open by a process; open by thread 7, uid 2002")
+    # a detail saying by whom continues the reason
+    ,log.list__error[0] == ("attached" ,"workspace/a: held open by nautilus, pid 7, under alice (uid 2002), through /home/alice")
     # a reason the report does not know is shown as the server named it
     ,log.list__error[1] == ("made_up" ,".: made_up")
+    # any other detail follows a semicolon
+    ,log.list__error[2] == ("permission" ,"workspace/b: the account could not do this itself; no write permission")
     ,[tag for tag ,_ ,_ in log.list__line] == ["placed nothing"]
   ])
 

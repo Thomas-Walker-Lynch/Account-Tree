@@ -171,6 +171,10 @@ Usage: Account-Tree <command> [argument ...]
                          merge-update     replaced when the new one is newer
                          merge-clobber    replaced
                          merge-rename     placed as name (1)
+  file rename <account>:<path> <name>
+                       give the item the name <name> in its own directory,
+                       under its account; refused when an entry of that name
+                       is there, which is never replaced
   file open <account>:<path>
                        open a file of <account> with the program the desktop
                        gives its kind, started under <account>, on your display
@@ -772,11 +776,19 @@ def entry__print(listing):
 
 def command__file(rest):
   import Request·Composer as composer
-  if not rest or rest[0] not in ("list" ,"copy" ,"move" ,"open" ,"share" ,"unshare" ,"delete"):
-    print("Error: file is given list, copy, move, open, share, unshare or delete." ,file=sys.stderr)
+  if not rest or rest[0] not in ("list" ,"copy" ,"move" ,"open" ,"share" ,"unshare" ,"delete" ,"rename"):
+    print("Error: file is given list, copy, move, open, share, unshare, delete or rename." ,file=sys.stderr)
     return 1
   word ,rest = rest[0] ,rest[1:]
   try:
+    if word == "rename":
+      if len(rest) != 2 or ":" not in rest[0]:
+        print("Error: file rename is given one <account>:<path> and the new name." ,file=sys.stderr); return 1
+      named = file_argument(rest[0])
+      if named is None: return 1
+      if not named[1]:
+        print("Error: file rename is given an item in a home, not the home itself." ,file=sys.stderr); return 1
+      report(composer.file_rename(named[0] ,named[1] ,rest[1])); return 0
     if word in ("share" ,"unshare" ,"delete"):
       list__named = [file_argument(a) for a in rest if ":" in a]
       if None in list__named: return 1

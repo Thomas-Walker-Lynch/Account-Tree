@@ -9,6 +9,8 @@ authority, from the account tree, before the interpreter runs any of this.
 
   transfer      copy or move items from one account to another
   delete        delete items of an account, under the account
+  rename        give an item of an account a new name in its directory,
+                under the account
   listing__of   list a directory of an account, read under the account
 
 A transfer is made by Eanpi's server, which serves every home: the
@@ -61,7 +63,7 @@ OPTION__DEFAULT = {"exist": "refuse" ,"merge": "skip" ,"is__move": False}
 
 # how the server's refusals are shown
 MAP__REFUSAL_TEXT = {
-  "attached": "held open by a process"
+  "attached": "held open"
   ,"not_found": "not there"
   ,"ownership": "not owned by the source account"
   ,"permission": "the account could not do this itself"
@@ -254,7 +256,9 @@ def result__report(reply ,source ,target ,operation ,id ,log):
   if outcome == "refused":
     for r in reply.get("refusal" ,[]):
       reason = MAP__REFUSAL_TEXT.get(r["reason"] ,r["reason"])
-      detail = f"; {r['detail']}" if r.get("detail") else ""
+      # a detail saying by whom continues the reason: held open by nautilus, pid ...
+      detail = r.get("detail") or ""
+      detail = (" " if detail.startswith("by ") else "; ") + detail if detail else ""
       log.error(r["reason"] ,f"{r['entry'] or '.'}: {reason}{detail}")
     log.line("placed nothing" ,f"the {operation}" ,"refused; both accounts are as they were")
     return False
@@ -298,6 +302,74 @@ def delete(account_name ,list__path ,log):
   for fpa ,reason in result["list__left"]:
     log.error(fpa ,f"not deleted: {reason}")
   return not result["list__left"]
+
+
+# --------------------------------------------------------------------------------
+# renaming
+
+def file_name__problem(name):
+  "why name cannot be an entry's name, or None: one component, not . or .., at most 255 bytes"
+  if not name:
+    return "the new name is empty"
+  if name in ("." ,".."):
+    return f"{name} is not a name an entry can have"
+  if "/" in name:
+    return "a name holds no /; it names an entry in the item's own directory"
+  if "\0" in name or any(ord(c) < 32 or ord(c) == 127 for c in name):
+    return "the new name holds a control character"
+  if len(os.fsencode(name)) > 255:
+    return "a name is at most 255 bytes"
+  return None
+
+def item__rename(fpa__item ,name ,dirpa__home):
+  """
+  Under the account: give the item the name name in its own directory, with
+  RENAME_NOREPLACE, so an entry already of that name is never replaced. The
+  directory, links in its path resolved, is to be in the home. Returns the
+  item's new path.
+  """
+  home = os.path.realpath(dirpa__home)
+  dirpa = os.path.realpath(posixpath.dirname(fpa__item))
+  if dirpa != home and not dirpa.startswith(home + "/"):
+    raise TransferError(f"{fpa__item} is not in the home, {dirpa__home}")
+  old = posixpath.basename(fpa__item)
+  fd = os.open(dirpa ,os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+  try:
+    if not lstat__exists(fd ,old):
+      raise TransferError(f"{fpa__item} is not there")
+    if lstat__exists(fd ,name):
+      raise TransferError(f"the name {name} is taken in {dirpa}")
+    try:
+      Kernel.rename__at(fd ,old ,fd ,name ,Kernel.RENAME_NOREPLACE)
+    except Kernel.KernelError as error:
+      raise TransferError(str(error))
+  finally:
+    os.close(fd)
+  return posixpath.join(dirpa ,name)
+
+def lstat__exists(fd ,name):
+  try:
+    os.stat(name ,dir_fd=fd ,follow_symlinks=False)
+    return True
+  except FileNotFoundError:
+    return False
+
+def rename(account_name ,path ,name ,log):
+  """
+  Give the item path of an account the name name in its own directory, under
+  the account, so the rename is one the account could make itself, made
+  through its home, which Eanpi serves. Reports through log.
+  """
+  problem = file_name__problem(name)
+  if problem:
+    raise TransferError(problem)
+  entry = pwd.getpwnam(account_name)
+  path__in_home(entry ,path)
+  fpa = path__absolute(entry ,path)
+  if fpa == posixpath.normpath(entry.pw_dir):
+    raise TransferError("the home itself is not renamed")
+  fpa__new = run_under(entry ,item__rename ,fpa ,name ,entry.pw_dir)
+  log.line("renamed" ,fpa ,f"now {posixpath.basename(fpa__new)}")
 
 
 # --------------------------------------------------------------------------------

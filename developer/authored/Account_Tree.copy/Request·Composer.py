@@ -25,7 +25,7 @@ person's account, which the gate learns from the kernel as its real uid.
   sound_route_show    ask what this account's router is to do
   file_list           ask for the entries of a directory, and the other file
                       requests: file_copy, file_share, file_unshare,
-                      file_delete and file_open
+                      file_delete, file_rename and file_open
   list__done          what the interpreter reported doing, from a request's output
   list__reason        why a request was refused or failed, from its output
 
@@ -408,6 +408,15 @@ def file_delete(account_name ,list__path):
   """
   return request(f"the request to delete items of {account_name}" ,"file_delete"
                  ,[account_name ,list(list__path)])[1]
+
+def file_rename(account_name ,path ,name):
+  """
+  Ask to give the item path of account_name the name name in its own
+  directory; a name already there is not replaced. Returns output. Raises
+  RequestError.
+  """
+  return request(f"the request to rename {path} of {account_name}" ,"file_rename"
+                 ,[account_name ,path ,name])[1]
 
 def file_open(account_name ,path ,display=None):
   "Ask to open a file of account_name under it, on this display. Returns output. Raises RequestError."

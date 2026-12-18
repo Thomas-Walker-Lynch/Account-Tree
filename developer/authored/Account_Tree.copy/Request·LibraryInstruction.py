@@ -302,6 +302,12 @@ class LibraryInstruction:
     if not is__done:
       raise log.failure(f"deleting items of {account_name}")
 
+  def file_rename(self ,account_name ,file_path ,file_name):
+    try:
+      Transfer.rename(account_name ,file_path ,file_name ,LogInterpreter(self._log))
+    except Transfer.TransferError as error:
+      raise RequestError(f"renaming {file_path} of {account_name}: {error}")
+
   def group__check(self ,owner ,list__file_path ,verb):
     "RequestError, with nothing changed, when an item is outside the home, reached through a link, a link, or not there"
     list__dirpa = [Transfer.path__absolute(owner ,path) for path in list__file_path]
