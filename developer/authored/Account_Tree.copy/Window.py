@@ -480,12 +480,28 @@ def build_window_class(Gtk ,GLib):
         return f"{size} {unit}" if unit == "B" else f"{size:.1f} {unit}"
       size /= 1000
 
+  def name__relative(name ,name__window):
+    "an account's name as the command takes it, from the window account: . for it, developer for its child"
+    if name == name__window:
+      return "."
+    if name.startswith(name__window + "·"):
+      return name[len(name__window) + 1:]
+    return name
+
+  def path__typed(text):
+    "a path typed into a panel: . and ./ are the home, given as the empty path; a relative path is normalized"
+    text = text.strip()
+    if not text or text.startswith("/"):
+      return text
+    text = posixpath.normpath(text)
+    return "" if text == "." else text
+
   def entry__detail(entry ,account_name ,directory):
     "(label ,value) lines of what a listing says of an entry, for its details"
     mode = entry["mode"]
     letter = "".join(c if mode & bit else "-" for c ,bit in zip("rwxrwxrwx" ,(0o400 ,0o200 ,0o100 ,0o040 ,0o020 ,0o010 ,0o004 ,0o002 ,0o001)))
     list__line = [("name" ,entry["name"]) ,("kind" ,entry["kind"]) ,("account" ,account_name)
-                  ,("in" ,directory or "the home")]
+                  ,("in" ,directory or ".")]
     if entry["kind"] == "file":
       list__line.append(("size" ,f"{entry['size']:,} bytes" + (f", {size__text(entry['size'])}" if entry["size"] >= 1000 else "")))
     if entry["link"]:
@@ -532,16 +548,17 @@ def build_window_class(Gtk ,GLib):
         self.account_name ,path__kept = kept
       self.current = ""
       self.is__following = False
-      self.account = Gtk.DropDown.new_from_strings(list__name)
+      # names from the window account, as the command takes them: . is the window account, developer its child
+      self.account = Gtk.DropDown.new_from_strings([name__relative(name ,list__name[0]) for name in list__name])
       self.account.set_selected(list__name.index(self.account_name))
       self.account.set_tooltip_text("the account whose files are shown; opening a directory in another account's home"
                                     " changes it to that account")
       self.account.connect("notify::selected" ,self.on_account)
       self.account.set_hexpand(True)
-      self.path = Gtk.Entry(placeholder_text="the home")
+      self.path = Gtk.Entry(placeholder_text=".")
       self.path.set_hexpand(True)
-      self.path.set_tooltip_text("a directory, from the account's home; empty is the home; Enter reads it")
-      self.path.connect("activate" ,lambda e: self.load(e.get_text().strip()))
+      self.path.set_tooltip_text("a directory, from the account's home, which is .; Enter reads it")
+      self.path.connect("activate" ,lambda e: self.load(path__typed(e.get_text())))
       up = Gtk.Button(label="up")
       up.set_tooltip_text("the directory above, up to the account's home")
       up.connect("clicked" ,lambda b: self.up())
@@ -632,11 +649,11 @@ def build_window_class(Gtk ,GLib):
         if not is__quiet:
           self.window.report(f"list {path or 'the home'} of {name}" ,refusal__lines(error))
         self.account__show()
-        self.path.set_text(self.path__shown())
+        self.path.set_text(self.path__shown() or ".")
         return False
       self.account_name ,self.current = name ,listing["path"]
       self.account__show()
-      self.path.set_text(self.path__shown())
+      self.path.set_text(self.path__shown() or ".")
       self.list__entry = listing["list__entry"]
       self.fill()
       return True
