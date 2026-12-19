@@ -20,6 +20,11 @@ account, so the account owns the file. It holds:
                  that exists, and merge's choice. It replaces file_option,
                  whose three check boxes went with the transfer Eanpi
                  replaced; that table is dropped
+  setting_command
+                 the program a files window opens with, under the account of
+                 the panel: name open, for a file, and name browse, for a
+                 directory; the path is added after the command. None kept
+                 is xdg-open
   setting_shift_click
                  what a click with Shift held on a child account's button
                  does: kind terminal, a terminal with the child's shell, or
@@ -63,6 +68,9 @@ CREATE TABLE IF NOT EXISTS transfer_option(
   id INTEGER PRIMARY KEY CHECK (id = 1),
   exist TEXT NOT NULL,
   merge TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS setting_command(
+  name TEXT PRIMARY KEY CHECK (name IN ('open' ,'browse')),
+  command TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS setting_shift_click(
   id INTEGER PRIMARY KEY CHECK (id = 1),
   kind TEXT NOT NULL CHECK (kind IN ('terminal' ,'command')),
@@ -72,6 +80,9 @@ CREATE TABLE IF NOT EXISTS setting_shift_click(
 def now():
   return time.strftime("%Y-%m-%dT%H:%M:%SZ" ,time.gmtime())
 
+
+# what a files window opens a file or a directory with when Settings gives nothing
+COMMAND__DEFAULT = "xdg-open"
 
 class WindowState:
 
@@ -183,6 +194,15 @@ class WindowState:
     if not list__row: return None
     exist ,merge = list__row[0]
     return {"exist": exist ,"merge": merge}
+
+  def command__of(self ,name):
+    "the command a files window opens with, name open or browse; xdg-open when none is kept"
+    list__row = self.rows("SELECT command FROM setting_command WHERE name = ?" ,name)
+    return list__row[0][0] if list__row and list__row[0][0].strip() else COMMAND__DEFAULT
+
+  def command__set(self ,name ,command):
+    self.write("INSERT INTO setting_command(name ,command) VALUES (? ,?)"
+               " ON CONFLICT(name) DO UPDATE SET command = excluded.command" ,name ,command.strip())
 
   def shift_click__of(self):
     "(kind ,command): what Shift and a click on a child's button does; a terminal when nothing is kept"

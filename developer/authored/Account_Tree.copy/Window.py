@@ -50,7 +50,7 @@ The window is drawn with GTK 4, the toolkit of the desktop's own programs,
 so it opens on Wayland directly, or on X when that is what the session has.
 """
 
-import os ,posixpath ,shutil ,subprocess ,threading ,time ,traceback
+import os ,posixpath ,shlex ,shutil ,subprocess ,threading ,time ,traceback
 
 import AccountTree
 import Notice
@@ -568,7 +568,11 @@ def build_window_class(Gtk ,GLib):
       folder = Gtk.Button(label="new folder")
       folder.set_tooltip_text("make a folder in this directory, under this panel's account, and go into it")
       folder.connect("clicked" ,lambda b: self.folder__ask())
-      box.append(self.row(list__widget + [spacer ,folder] ,is__expand=False))
+      browse = Gtk.Button(label="browse")
+      browse.set_tooltip_text("open this directory, under this panel's account, with the program Settings gives:"
+                              " xdg-open, the desktop's file manager, unless another is set")
+      browse.connect("clicked" ,lambda b: self.window.browse(self ,self.current))
+      box.append(self.row(list__widget + [spacer ,folder ,browse] ,is__expand=False))
       self.list__entry = []
       self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.MULTIPLE ,activate_on_single_click=False)
       self.list.connect("row-activated" ,self.on_activate)
@@ -734,8 +738,12 @@ def build_window_class(Gtk ,GLib):
         self.list.unselect_all()
         self.list.select_row(row)
       entry = row.entry
+      if entry["kind"] == "directory":
+        opening = ("browse" ,True ,lambda: self.window.browse(self ,posixpath.join(self.current ,entry["name"])))
+      else:
+        opening = ("open" ,True ,lambda: self.window.open__entry(self ,entry))
       list__item = [
-        ("open" ,True ,lambda: self.window.open__entry(self ,entry))
+        opening
         ,("rename ..." ,True ,lambda: self.rename__ask(entry))
         ,("details" ,True ,lambda: self.details__show(entry ,x ,y))
         ,folder
@@ -949,19 +957,29 @@ def build_window_class(Gtk ,GLib):
       handler.append(self.paned.connect("notify::max-position" ,place))
 
     def radio(self ,box ,list__value ,default ,tooltip):
-      "a group of radio buttons; returns a function giving the value chosen"
+      """
+      A group of radio buttons; returns a function giving the value chosen,
+      and the buttons. The value is kept as each button becomes active, not
+      read from the buttons when asked: choosing another button first turns
+      the old one off, and its toggled signal comes while none is on.
+      """
       group = None
       list__button = []
+      chosen = [default if default in list__value else list__value[0]]
+      def on_toggled(button ,value):
+        if button.get_active():
+          chosen[0] = value
       for value in list__value:
         button = Gtk.CheckButton(label=value)
         button.set_tooltip_text(tooltip[value])
         if group is not None:
           button.set_group(group)
         group = group or button
-        button.set_active(value == default)
+        button.set_active(value == chosen[0])
+        button.connect("toggled" ,on_toggled ,value)
         box.append(button)
         list__button.append((value ,button))
-      return lambda: next(v for v ,b in list__button if b.get_active()) ,[b for _ ,b in list__button]
+      return lambda: chosen[0] ,[b for _ ,b in list__button]
 
     def panel__option(self):
       kept = self.resource.state.option__of() or {"exist": "refuse" ,"merge": "skip"}
@@ -1097,11 +1115,39 @@ def build_window_class(Gtk ,GLib):
       self.open__entry(self.pane[0] ,list__entry[0])
 
     def open__entry(self ,pane ,entry):
-      "open an entry of a panel, either one, under its account"
-      path = posixpath.join(pane.current ,entry["name"])
-      what = f"open {path} of {pane.account_name}"
+      "open an entry of a panel, either one, under its account, with the program Settings gives for a file"
+      self.open__with(pane ,posixpath.join(pane.current ,entry["name"]) ,"open")
+
+    def browse(self ,pane ,path):
+      "open a directory of a panel under its account, with the program Settings gives for a directory"
+      self.open__with(pane ,path or pane.home() ,"browse")
+
+    def open__with(self ,pane ,path ,name):
+      """
+      Open path, of the panel's account, with the command Settings keeps
+      under name, open or browse, the path added after it, under the panel's
+      account. xdg-open, kept or by default, is the open request, as before;
+      any other command is run by command_run, in a session of the account.
+      The window's own account is not below itself, so the gate takes neither
+      request for it; its files are opened here, by this program, which runs
+      under it already.
+      """
+      command = self.resource.state.command__of(name)
+      what = f"{name} {path} of {pane.account_name}" + ("" if command == WindowState.COMMAND__DEFAULT else f" with {command}")
+      if pane.account_name == self.window_account.name:
+        try:
+          subprocess.Popen(["/bin/bash" ,"-lc" ,f"{command} {shlex.quote(path)}"] ,start_new_session=True
+                           ,stdin=subprocess.DEVNULL ,stdout=subprocess.DEVNULL ,stderr=subprocess.DEVNULL)
+          self.report(what ,["started here, under this window's account"])
+        except OSError as error:
+          self.report(what ,[f"not done: {error}"])
+        return
       try:
-        self.report(what ,composer.list__done(composer.file_open(pane.account_name ,path)) or ["done"])
+        if command == WindowState.COMMAND__DEFAULT:
+          output = composer.file_open(pane.account_name ,path)
+        else:
+          output = composer.command_run(pane.account_name ,f"{command} {shlex.quote(path)}")
+        self.report(what ,composer.list__done(output) or ["done"])
       except composer.RequestError as error:
         self.report(what ,refusal__lines(error))
 
@@ -1371,6 +1417,20 @@ def build_window_class(Gtk ,GLib):
       box.append(self.label("A command runs as the first thing the child's login shell does, so it finds the programs a"
                             " shell of the child would. It has no terminal: a program that needs one, as a shell does,"
                             " belongs in the first choice. An empty command is the terminal." ,dim=True))
+      box.append(self.label("<b>The files window opens</b>" ,markup=True))
+      for name ,text ,tooltip in (("open" ,"a file with:" ,"double-click, open, and open in an entry's menu")
+                                  ,("browse" ,"a directory with:" ,"browse, beside new folder, and browse in a directory's menu")):
+        # its own name: entry, above, is the Shift command's, which keep() reads when called
+        command__entry = Gtk.Entry(text=self.state.command__of(name) ,placeholder_text=WindowState.COMMAND__DEFAULT
+                                   ,hexpand=True)
+        command__entry.set_tooltip_text(f"{tooltip}; the path is added after the command")
+        command__entry.connect("changed" ,lambda e ,n=name: self.state.command__set(n ,e.get_text()))
+        box.append(self.row([self.label(text ,wrap=False) ,command__entry] ,is__expand=False))
+      box.append(self.label("Each runs under the account whose file or directory it is, as the first thing that account's"
+                            " login shell does, with the path added after it: emacs client, say, which shows a directory"
+                            " in dired. xdg-open lets the desktop choose, by the file's kind, and for a directory its file"
+                            " manager, nautilus on GNOME; empty is xdg-open. A command a child cannot find on its own"
+                            " PATH is given by its full path." ,dim=True))
       return frame
 
     def panel__child_light(self):

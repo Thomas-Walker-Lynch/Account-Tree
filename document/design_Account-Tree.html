@@ -1151,7 +1151,7 @@
             <li>Issues 1, 2, 4, 5, 7, 8 and 9: the server holds every request that touches the group while it checks and transfers. A transfer with a handle open on a file of the group fails; otherwise it completes at one instant, and the held requests act on the result.</li>
             <li>Issue 3 is outside any transfer's reach: a program that saves from memory to the old path after a move makes a new file there, which the server sees as an ordinary create.</li>
             <li>Issue 6: the server resolves names in its own store while it holds them, so no name or link changes between its look and its act, and there is no privileged step on a path an account can change.</li>
-            <li>Issues 10 to 12: the server reads the group and follows no link; a link is carried as its text, and one whose text leads outside the group is reported.</li>
+            <li>Issues 10 to 12: the server reads the group and follows no link; a link is carried as its text, and one whose text leads outside the group is reported. Of each kind of line in a report, the items placed, dropped and left, the links, the bits cleared, the refusals, at most twenty are named, and one more line counts the rest: the gate takes at most 2000 lines from an interpreter and stops one that writes more, so a tree of thousands of links, as a compiler's build tree has, would otherwise stop the interpreter after the transfer was done and before it said so. <RT·code>find &lt;directory&gt; -lname '/*'</RT·code>, run in the target, lists the links that lead by an absolute path. A deletion's report is counted the same way.</li>
             <li>Issue 13: there is no stream from a reader to a writer for a hostile source to shape; the server copies within its own store.</li>
             <li>Issues 14, 15 and the hard links of issue 24: the server sees each file's link count. A file with a hard link leading outside the group refuses the transfer; hard links within the group are kept.</li>
             <li>Issue 16: no shell and no <RT·code>cp</RT·code>; a name is data.</li>
@@ -1311,6 +1311,10 @@
 
           <p>
             The accounts in each panel's drop-down are the window account and every account below it, depth first, the children of each in library order, so a child is listed under its parent. A files window coming forward, after another window or program had the focus, lists both panels again, keeping what was selected where it is still listed; what was deleted, moved or made elsewhere in the meantime shows as it is, and a vanished entry is not left to be chosen. Nothing is listed again while a request of the window runs. Between those moments a panel shows the directory as it was when listed; following each change as it happens is a watch, under State of the code.
+          </p>
+
+          <p>
+            Beside <RT·code>new folder</RT·code> each panel has <RT·code>browse</RT·code>, which opens the panel's directory, under the panel's account; a directory's menu has <RT·code>browse</RT·code> too, and a file's has <RT·code>open</RT·code>, as double-click and the <RT·code>open</RT·code> button do. What they open with is kept in Settings, in the window's state database, the table <RT·code>setting_command</RT·code>: a command for a file, and one for a directory, each <RT·code>xdg-open</RT·code> unless another is given. <RT·code>xdg-open</RT·code> lets the desktop choose by the file's kind, and for a directory its file manager; it is the <RT·code>file_open</RT·code> request, as before. Any other command, as <RT·code>emacs client</RT·code>, whose wrapper shows a directory in dired, is run by <RT·code>command_run</RT·code> with the path added after it, quoted, in a session of the panel's account. The window's own account is not below itself, so the gate takes neither request for it: its files are opened by the window, which runs under that account already.
           </p>
 
           <p>

@@ -89,6 +89,34 @@ def test_result__report_done_0(io):
     ,not log.list__error
   ])
 
+def test_result__report_many_0(io):
+  """
+  A transfer of a tree with thousands of links: twenty are named, one line
+  counts the rest, and done is said; the gate stops an interpreter that
+  writes more than 2000 lines, so naming each would lose done.
+  """
+  log = LogKept()
+  reply = {"status": "done"
+           ,"placed": [{"source": "workspace" ,"destination": "workspace" ,"replaced": True}]
+           ,"dropped": [] ,"skipped": []
+           ,"link": [{"path": f"workspace/build/l{i}" ,"text": f"/old/l{i}" ,"why": "absolute"} for i in range(3000)]
+           ,"bit": [] ,"refusal": []}
+  is__done = Transfer.result__report(reply ,Entry("alice" ,"/home/alice") ,ENTRY ,"move" ,"id-2" ,log)
+  list__tag = [tag for tag ,_ ,_ in log.list__line]
+  log__refused = LogKept()
+  refused = {"status": "refused" ,"refusal": [{"reason": "special_file" ,"entry": f"s{i}" ,"detail": "socket"}
+                                              for i in range(50)]}
+  Transfer.result__report(refused ,Entry("alice" ,"/home/alice") ,ENTRY ,"move" ,"id-3" ,log__refused)
+  return Quantifier.all([
+    is__done is True
+    ,list__tag.count("link") == Transfer.REPORT__EACH_MAX + 1
+    ,log.list__line[-2][1] == "and 2980 more"
+    ,list__tag[-1] == "done"
+    ,len(log__refused.list__error) == Transfer.REPORT__EACH_MAX + 1
+    ,log__refused.list__error[-1] == ("more" ,"30 more refusals, not each named")
+    ,[tag for tag ,_ ,_ in log__refused.list__line] == ["placed nothing"]
+  ])
+
 def test_file_name__problem_0(io):
   "the names a rename takes: one component, not . or .., no control character, at most 255 bytes"
   return Quantifier.all([

@@ -233,36 +233,61 @@ def transfer(asking ,source_name ,list__path ,target_name ,path__target ,option 
     Notice.notice__give(Notice.login__of_name(target.pw_name) ,log ,False)
   return is__done
 
+# The gate takes at most 2000 lines from an interpreter, and stops one that
+# writes more, so a report never lists more than this many lines of one kind:
+# a tree of thousands of links would otherwise stop the interpreter after
+# the transfer was done, before it could say so.
+REPORT__EACH_MAX = 20
+
+def report__each(list__item ,write ,write__rest):
+  "write(item) for the first REPORT__EACH_MAX items; write__rest(count) once for the rest, when there are more"
+  for item in list__item[:REPORT__EACH_MAX]:
+    write(item)
+  if len(list__item) > REPORT__EACH_MAX:
+    write__rest(len(list__item) - REPORT__EACH_MAX)
+
 def result__report(reply ,source ,target ,operation ,id ,log):
   """
   Report the server's reply to a transfer through log: what was placed, from
   where to where; the items dropped, as being below another item; what a
   merge left at the source; the links reported; the bits cleared; or, when
-  refused, each refusal. Returns whether the transfer was done.
+  refused, each refusal. Of each kind, at most REPORT__EACH_MAX are named,
+  and a line counts the rest. Returns whether the transfer was done.
   """
   def at_source(path): return f"{source.pw_name}:{path or '.'}"
   def at_target(path): return f"{target.pw_name}:{path or '.'}"
+  def rest(tag ,what):
+    return lambda count: log.line(tag ,f"and {count} more" ,what)
   outcome = reply.get("status")
   if outcome == "done":
-    for p in reply.get("placed" ,[]):
-      log.line("replaced" if p.get("replaced") else "placed" ,at_target(p["destination"]) ,f"from {at_source(p['source'])}")
-    for path in reply.get("dropped" ,[]):
-      log.line("dropped" ,at_source(path) ,"below another item of the group, so it went with that one")
-    for path in reply.get("skipped" ,[]):
-      log.line("left" ,at_source(path) ,"the merge kept what was at the destination")
-    for link in reply.get("link" ,[]):
-      log.line("link" ,at_target(link["path"]) ,f"leads to {link['text']}: {link['why']}")
-    for bit in reply.get("bit" ,[]):
-      log.line("cleared" ,at_target(bit["path"]) ,f"the {bit['bit']} bit")
+    report__each(reply.get("placed" ,[])
+                 ,lambda p: log.line("replaced" if p.get("replaced") else "placed" ,at_target(p["destination"])
+                                     ,f"from {at_source(p['source'])}")
+                 ,rest("placed" ,"items, not each named"))
+    report__each(reply.get("dropped" ,[])
+                 ,lambda path: log.line("dropped" ,at_source(path) ,"below another item of the group, so it went with that one")
+                 ,rest("dropped" ,"items below others of the group, not each named"))
+    report__each(reply.get("skipped" ,[])
+                 ,lambda path: log.line("left" ,at_source(path) ,"the merge kept what was at the destination")
+                 ,rest("left" ,"entries the merge kept at the destination, not each named"))
+    report__each(reply.get("link" ,[])
+                 ,lambda link: log.line("link" ,at_target(link["path"]) ,f"leads to {link['text']}: {link['why']}")
+                 ,rest("link" ,f"links reported, not each named; find <directory> -lname '/*' in {target.pw_name}"
+                               " lists those that lead by an absolute path"))
+    report__each(reply.get("bit" ,[])
+                 ,lambda bit: log.line("cleared" ,at_target(bit["path"]) ,f"the {bit['bit']} bit")
+                 ,rest("cleared" ,"bits cleared, not each named"))
     log.line("done" ,f"the {operation}" ,f"transfer {id}")
     return True
   if outcome == "refused":
-    for r in reply.get("refusal" ,[]):
+    def refusal(r):
       reason = MAP__REFUSAL_TEXT.get(r["reason"] ,r["reason"])
       # a detail saying by whom continues the reason: held open by nautilus, pid ...
       detail = r.get("detail") or ""
       detail = (" " if detail.startswith("by ") else "; ") + detail if detail else ""
       log.error(r["reason"] ,f"{r['entry'] or '.'}: {reason}{detail}")
+    report__each(reply.get("refusal" ,[]) ,refusal
+                 ,lambda count: log.error("more" ,f"{count} more refusals, not each named"))
     log.line("placed nothing" ,f"the {operation}" ,"refused; both accounts are as they were")
     return False
   if outcome == "cancelled":
@@ -293,17 +318,19 @@ def delete(account_name ,list__path ,log):
   list__fpa = [f for f in list__fpa if not any(f.startswith(other + "/") for other in list__fpa)]
   result = run_under(entry ,TD.item__delete ,list__fpa ,entry.pw_dir)
   if result["list__problem"]:
-    for fpa ,problem in result["list__problem"]:
-      log.error(fpa ,problem)
+    report__each(result["list__problem"] ,lambda fp: log.error(fp[0] ,fp[1])
+                 ,lambda count: log.error("more" ,f"{count} more problems, not each named"))
     log.line("deleted nothing" ,f"of {account_name}")
     return False
-  for fpa ,count ,is__gone in result["list__deleted"]:
+  def deleted(item):
+    fpa ,count ,is__gone = item
     if is__gone:
       log.line("deleted" ,fpa ,None if count == 1 else f"{count} entries")
     elif count:
       log.line("deleted in part" ,fpa ,f"{count} entries")
-  for fpa ,reason in result["list__left"]:
-    log.error(fpa ,f"not deleted: {reason}")
+  report__each(result["list__deleted"] ,deleted ,lambda count: log.line("deleted" ,f"and {count} more items"))
+  report__each(result["list__left"] ,lambda fr: log.error(fr[0] ,f"not deleted: {fr[1]}")
+               ,lambda count: log.error("more" ,f"{count} more entries not deleted, not each named"))
   return not result["list__left"]
 
 
