@@ -88,9 +88,11 @@ Usage: Account-Tree <command> [argument ...]
   sound awareness [<account>]
                        whether the sound of the account, this one by default,
                        and of each below it is as the patch panel says, as each
-                       router reports it: ok, repairing, failing, stopped,
-                       unreached or no session, the router's version, and what
-                       differs
+                       router reports it: ok, warning, repairing, failing,
+                       stopped, unreached or no session, the router's version,
+                       what differs, each warning, as a granted microphone
+                       giving only zeros, and each note, as a device muted by
+                       its own row; each with the time it has held since
   sound router start <account>
                        start the sound router of an account in use whose router
                        is not running; the hub's router does this on its own
@@ -595,6 +597,10 @@ def command__sound(rest):
         line = f"{h['account']:<28} {h['state']:<11} {h['version']:<10}"
         if h["list__problem"]: line += "  " + "; ".join(h["list__problem"])
         print(line.rstrip())
+        for warning in h.get("list__warning") or []:
+          print(f"{'':<28} warning: {warning}")
+        for note in h.get("list__note") or []:
+          print(f"{'':<28} note: {note}")
       return 0
     if word == "router":
       if len(rest) != 2 or rest[0] != "start":

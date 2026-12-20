@@ -64,6 +64,17 @@ WirePlumber sent to a device, as it does for a program it remembers being
 moved there, is moved to the gasket once, through its target, the way a
 person moves it in a mixer, and WirePlumber remembers that instead.
 
+In the hub, each device's volume and mute are set from its row: a device
+whose row does not have the grant is muted, so the grant decides whether it
+gives or takes sound at all, and a headset's mute light shows it. A device
+muted or unmuted against that, as by WirePlumber restoring a mute it kept,
+is set back a few times, then warned of. Each microphone the patch panel
+uses is metered, by a recording of its own read only for whether it gives
+anything but zeros: a live microphone never gives exact zeros, and one
+muted where nothing on the computer can see, by a headset's own mute
+button, gives nothing else. That is warned of too. A warning changes no
+state and starts no repair: the Awareness window shows it.
+
   plan__of(route ,name)   the plan for a route, as sound_route_show answers
   Router                  carries out plans, from run() until stopped
 """
@@ -103,6 +114,11 @@ SECOND__PROBLEM_RELOAD = 20        # a problem that lasts this long has the rout
 SECOND__PROBLEM_RESTART = 60       # one that outlasts the reload by this long has the router start again, at most
 SECOND__RESTART_SPACING = 600      #   once in this long, kept across the start in ACCOUNT_TREE_ROUTER_RESTART
 SECOND__ENSURE = 30                # how often the hub's router has the routers not running started
+MUTE_ASSERT__MAX = 3               # a device muted or unmuted against the plan is set again this many times until the next reload
+METER__PREFIX = "Account-Tree.meter."   # the node name of the hub's meter on a microphone, before the device's name
+SECOND__ZERO = 5.0                 # a granted microphone giving nothing but zeros this long is warned of
+SECOND__METER_DATA = 2.0           # a meter that read nothing for this long is not giving the device's signal
+SECOND__METER_RETRY = 10.0         # a meter that ended is not started again sooner than this
 
 
 # --------------------------------------------------------------------------------
@@ -156,6 +172,7 @@ class Plan:
     self.link = set()
     self.device = []
     self.volume = {}
+    self.volume__why = {}     # a volume's key -> (the route's kind ,its name ,why it is muted: row, grant or none ,the panel's name)
 
   def text(self):
     "the plan, to read"
@@ -171,7 +188,10 @@ class Plan:
       line += ["device"]
       line += [f"  {kind:<7} {device} <-> {bus}" for device ,kind ,bus in self.device] or ["  -"]
       line += ["volume"]
-      line += [f"  {' '.join(key)}: {percent}%{' muted' if is__mute else ''}" for key ,(percent ,is__mute) in sorted(self.volume.items())] or ["  -"]
+      why = {"grant": ", as its row has no grant" ,"row": ", by its row"}
+      line += [f"  {' '.join(key)}: {percent}%"
+               + (f" muted{why.get(self.volume__why.get(key ,('' ,'' ,'' ,''))[2] ,'')}" if is__mute else '')
+               for key ,(percent ,is__mute) in sorted(self.volume.items())] or ["  -"]
     return "\n".join(line)
 
   def set__node_name(self):
@@ -222,11 +242,15 @@ def plan__of(route ,name):
     return plan
   plan.is__hub = route["is__hub"]
   # the gasket: the gather node's monitor carries what the account's
-  # programs play, and follows the node's volume
-  plan.gasket[GASKET__GATHER] = node__null(GASKET__GATHER ,"Account-Tree gather" ,"Audio/Sink" ,PRIORITY__GASKET
-                                           ," monitor.channel-volumes = true" ,is__linger=True)
-  plan.gasket[GASKET__BROADCAST] = node__null(GASKET__BROADCAST ,"Account-Tree broadcast" ,"Audio/Source/Virtual"
-                                              ,PRIORITY__GASKET ,is__linger=True)
+  # programs play, and follows the node's volume. Each is named for the
+  # account's row in the patch panel it is, as the desktop's sound settings
+  # list it: the output its programs play into is its row among the signal
+  # producers, the input they record from its row among the consumers
+  short = name.rpartition("·")[2]
+  plan.gasket[GASKET__GATHER] = node__null(GASKET__GATHER ,f"{short} producer row, patch panel" ,"Audio/Sink"
+                                           ,PRIORITY__GASKET ," monitor.channel-volumes = true" ,is__linger=True)
+  plan.gasket[GASKET__BROADCAST] = node__null(GASKET__BROADCAST ,f"{short} consumer row, patch panel"
+                                              ,"Audio/Source/Virtual" ,PRIORITY__GASKET ,is__linger=True)
   if not plan.is__hub:
     for fifo in route["list__fifo"]:
       end = fifo["end"]
@@ -307,20 +331,23 @@ def plan__of(route ,name):
   for v in route.get("list__volume" ,[]):
     value = (min(v["volume__percent"] ,v["limit__percent"]) ,v["is__mute"])
     kind = v["kind"]
+    def put(key ,v=v ,value=value ,kind=kind):
+      plan.volume[key] = value
+      plan.volume__why[key] = (kind ,v["name"] ,(v.get("mute__by") or "row") if v["is__mute"] else "" ,v.get("description") or "")
     if kind in ("bus" ,"bus_weight"):
       number = int(v["name"])
       if kind == "bus" and number in set__bus:
-        plan.volume[("node" ,node__bus(number))] = value
+        put(("node" ,node__bus(number)))
       elif kind == "bus_weight" and number in set__weighted:
-        plan.volume[("node" ,node__weight(number))] = value
+        put(("node" ,node__weight(number)))
     elif kind == "device":
-      plan.volume[("device" ,v["name"])] = value
+      put(("device" ,v["name"]))
     elif kind in ("account" ,"account_weight"):
       end = "gather" if kind == "account" else "broadcast"
       if v["name"] == name:
-        plan.volume[("node" ,GASKET__GATHER if end == "gather" else NODE__OWN_WEIGHT)] = value
+        put(("node" ,GASKET__GATHER if end == "gather" else NODE__OWN_WEIGHT))
       elif (v["name"] ,end) in set__fifo:
-        plan.volume[("node" ,node__tunnel(v["name"] ,end))] = value
+        put(("node" ,node__tunnel(v["name"] ,end)))
   return plan
 
 
@@ -398,6 +425,54 @@ def is__device(props):
 
 
 # --------------------------------------------------------------------------------
+# the hub's meters on its microphones
+
+class Meter:
+  """
+  A recording of one source device, in the hub, read only to tell whether
+  the device gives anything but zeros: pw-record, raw 16-bit samples on its
+  standard output, read in a thread. A microphone that is live never gives
+  exact zeros, as even a quiet room gives it a few bits of noise; one that
+  is muted where the router cannot see, as by a headset's own mute button,
+  gives nothing else. The meter's stream is marked as Account-Tree's own,
+  so the router does not move it to the gasket.
+  """
+  def __init__(self ,device):
+    self.device = device
+    self.time__data = None        # when the meter last read samples
+    self.time__first = None       # when it first did
+    self.time__nonzero = None     # when it last read a sample not zero
+    props = (f"{{ node.name = {quote(METER__PREFIX + device)} node.description = {quote('Account-Tree meter')}"
+             f" application.name = {quote('Account-Tree meter')} node.dont-reconnect = true {PROP__MARK} = true }}")
+    self.process = subprocess.Popen(["pw-record" ,"--target" ,device ,"--rate" ,"16000" ,"--channels" ,"1" ,"--format" ,"s16"
+                                     ,"-P" ,props ,"-"]
+                                    ,stdin=subprocess.DEVNULL ,stdout=subprocess.PIPE ,stderr=subprocess.DEVNULL)
+    threading.Thread(target=self.read ,daemon=True).start()
+
+  def read(self):
+    fd = self.process.stdout.fileno()
+    for data in iter(lambda: os.read(fd ,65536) ,b""):
+      now = time.monotonic()
+      if self.time__first is None: self.time__first = now
+      self.time__data = now
+      if data.strip(b"\0"): self.time__nonzero = now
+
+  def is__zero(self ,now):
+    "whether the device has given only zeros for SECOND__ZERO, while the meter reads it"
+    if self.time__data is None or now - self.time__data > SECOND__METER_DATA: return False
+    since = self.time__nonzero if self.time__nonzero is not None else self.time__first
+    return now - since >= SECOND__ZERO
+
+
+def is__mute_of(o):
+  "whether a node, as pw-dump gives it, is muted; None when its properties do not say"
+  for p in (o.get("info") or {}).get("params" ,{}).get("Props") or []:
+    if isinstance(p ,dict) and "mute" in p:
+      return bool(p["mute"])
+  return None
+
+
+# --------------------------------------------------------------------------------
 # the router
 
 class Router:
@@ -428,6 +503,11 @@ class Router:
     self.time__move = {}           # in the hub, a stream's node id -> when it was last moved
     self.device__reported = None   # in the hub, the devices last reported
     self.volume__applied = {}      # a node's id -> the (percent ,is__mute) it was given
+    self.time__volume = {}         # a node's id -> when it was given it
+    self.count__mute_assert = {}   # a device's node name -> times its mute was set again since the reload
+    self.since = {}                # a reported text -> the time, time.time(), it was first reported
+    self.meter = {}                # in the hub, a microphone's node name -> its Meter
+    self.time__meter = {}          # in the hub, a microphone's node name -> when its meter was last started
     self.count__link_fail = {}     # a pair of port ids -> how many times linking them failed
     self.count__unlink = {}
     self.ensure = lambda: []        # in the hub, has the routers of the tree that are not running started
@@ -672,6 +752,7 @@ class Router:
   def stop(self):
     for key in list(self.process): self.process__stop(key)
     for name in list(self.node_holder): self.node__stop(name)
+    for name in list(self.meter): end__process(self.meter.pop(name).process)
     if self.monitor and self.monitor.poll() is None:
       self.monitor.terminate()
 
@@ -724,6 +805,8 @@ class Router:
     if self.plan.is__hub:
       self.stream__guard()
     self.volume__apply()
+    if self.plan.is__hub:
+      self.meter__apply()
 
   # ---- the hub's devices
 
@@ -857,12 +940,62 @@ class Router:
       a = subprocess.run(["wpctl" ,"set-volume" ,str(node) ,f"{percent / 100:.2f}"] ,stdin=subprocess.DEVNULL ,capture_output=True)
       b = subprocess.run(["wpctl" ,"set-mute" ,str(node) ,"1" if is__mute else "0"] ,stdin=subprocess.DEVNULL ,capture_output=True)
       return a.returncode == 0 and b.returncode == 0
+    now = time.monotonic()
+    self.time__volume = {i: t for i ,t in self.time__volume.items() if i in self.volume__applied}
     for (kind ,name) ,(percent ,is__mute) in self.plan.volume.items():
       node = map__node_id.get(name)
-      if node is None or self.volume__applied.get(node) == (percent ,is__mute): continue
+      if node is None: continue
+      if self.volume__applied.get(node) == (percent ,is__mute):
+        # a device muted or unmuted since, as by WirePlumber restoring the
+        # mute it kept for the device, is set again, a few times at most;
+        # once pw-dump has had time to show the router's own setting
+        if kind != "device" or now - self.time__volume.get(node ,now) < SECOND__GASKET_WAIT: continue
+        is__mute_now = is__mute_of(self.graph.object.get(node) or {})
+        if is__mute_now is None or is__mute_now == is__mute: continue
+        count = self.count__mute_assert.get(name ,0)
+        if count >= MUTE_ASSERT__MAX: continue
+        self.count__mute_assert[name] = count + 1
+        self.log(f"{name} was {'muted' if is__mute_now else 'unmuted'} by something else; set it back"
+                 + ("" if count + 1 < MUTE_ASSERT__MAX else ", the last time until the next reload"))
       if (wpctl if kind == "device" else props)(node ,percent ,is__mute):
         self.volume__applied[node] = (percent ,is__mute)
+        self.time__volume[node] = now
         self.log(f"set the volume of {name}: {percent}%{' muted' if is__mute else ''}")
+
+  def meter__desired(self):
+    """
+    The microphones the hub meters: each source device on a bus end whose
+    plan does not mute it, on this system now, and on a bus something hears,
+    a bus whose monitor the plan links somewhere or that has a sink device
+    on its broadcast end. Such a microphone is running for the patch panel
+    already, so the meter does not wake it; one the patch panel does not use
+    is not metered, and the desktop's microphone indicator shows only while
+    a microphone is in use.
+    """
+    set__name = {o["props"].get("node.name") for _ ,o in self.graph.of_type(":Node")}
+    set__heard = {out.partition(":")[0] for out ,_ in self.plan.link if ":monitor_" in out}
+    set__heard |= {bus for _ ,kind ,bus in self.plan.device if kind == "sink"}
+    result = set()
+    for device ,kind ,bus in self.plan.device:
+      if kind != "source" or device not in set__name or bus not in set__heard: continue
+      if self.plan.volume.get(("device" ,device) ,(0 ,False))[1]: continue
+      result.add(device)
+    return result
+
+  def meter__apply(self):
+    "start a meter on each microphone meter__desired gives, and end the others"
+    desired = self.meter__desired()
+    now = time.monotonic()
+    for name in list(self.meter):
+      if name not in desired or self.meter[name].process.poll() is not None:
+        end__process(self.meter.pop(name).process)
+    for name in sorted(desired - set(self.meter)):
+      if now - self.time__meter.get(name ,-SECOND__METER_RETRY) < SECOND__METER_RETRY: continue
+      self.time__meter[name] = now
+      try:
+        self.meter[name] = Meter(name)
+      except OSError as error:
+        self.log(f"could not meter {name}: {error}")
 
   def link__reconcile(self):
     """
@@ -993,6 +1126,70 @@ class Router:
             result.append(f"{program} goes past the gasket, to the device {props__other.get('node.name')}")
     return result
 
+  def list__warning(self):
+    """
+    What the router sees that may well be wrong but that it does not repair,
+    each a sentence: these change no state and start no repair. A granted
+    microphone giving only zeros, muted where the router cannot see, as by
+    a headset's own mute button; a device something else keeps muting or
+    unmuting against the patch panel, after the router has set it back as
+    many times as it does.
+    """
+    result = []
+    now = time.monotonic()
+    map__node = {o["props"].get("node.name"): o for _ ,o in self.graph.of_type(":Node")}
+    for name ,meter in sorted(self.meter.items()):
+      if meter.is__zero(now):
+        o = map__node.get(name) or {"props": {}}
+        description = (self.plan.volume__why.get(("device" ,name) ,("" ,"" ,"" ,""))[3]
+                       or o["props"].get("node.description") or name)
+        result.append(f"{description} has the grant but gives only zeros; its own mute, as a headset's mute button,"
+                      " is likely on")
+    for (kind ,name) ,(_ ,is__mute) in sorted(self.plan.volume.items()):
+      if kind != "device" or self.count__mute_assert.get(name ,0) < MUTE_ASSERT__MAX: continue
+      is__mute_now = is__mute_of(map__node.get(name) or {})
+      if is__mute_now is not None and is__mute_now != is__mute:
+        description = self.plan.volume__why.get((kind ,name) ,("" ,"" ,"" ,""))[3] or name
+        result.append(f"{description} is kept {'muted' if is__mute_now else 'unmuted'} by something else, against the"
+                      f" patch panel; set back {MUTE_ASSERT__MAX} times, then left")
+    return result
+
+  def list__note(self):
+    """
+    What is in effect as the records say, that a person looking for missing
+    sound needs to know, each a sentence: in the hub, each volume muted by
+    its own row in the panel, a device's, a bus's or an account's. A device
+    muted as its row has no grant is not noted: the patch panel shows that.
+    """
+    result = []
+    map__node = {o["props"].get("node.name"): o for _ ,o in self.graph.of_type(":Node")}
+    for key ,(_ ,is__mute) in sorted(self.plan.volume.items()):
+      if not is__mute: continue
+      kind ,name ,by ,description = self.plan.volume__why.get(key ,("" ,"" ,"" ,""))
+      if by != "row": continue
+      if kind == "device":
+        o = map__node.get(name)
+        if o is None: continue
+        if str(o["props"].get("media.class" ,"")).startswith("Audio/Sink"):
+          result.append(f"{description or name}: muted by its input weight row; it plays nothing")
+        else:
+          result.append(f"{description or name}: muted by its broadcast strength row; nothing hears it")
+      elif kind in ("bus" ,"bus_weight"):
+        result.append(f"bus {name}: its {'input weight' if kind == 'bus_weight' else 'broadcast strength'} is muted")
+      elif kind in ("account" ,"account_weight"):
+        result.append(f"{name}: its {'input weight' if kind == 'account_weight' else 'broadcast strength'} is muted")
+    return result
+
+  def since__stamp(self ,list__text):
+    """
+    Each text with the time it has been in effect since, in UTC: the first
+    report that held it. A text no longer reported is forgotten, so one that
+    comes back is dated anew.
+    """
+    now = time.time()
+    for text in list__text: self.since.setdefault(text ,now)
+    return [f"{text}; since UTC {time.strftime('%Y-%m-%d %H:%M:%S' ,time.gmtime(self.since[text]))}" for text in list__text]
+
   def health__tend(self):
     """
     Look at the account's sound as the records say it is to be, write the
@@ -1004,11 +1201,13 @@ class Router:
     shows, through the request gate; its time tells that the router runs.
     """
     list__problem = self.list__problem() if self.plan.gasket or self.plan.node or self.plan.tunnel else []
+    list__warning = self.list__warning() if self.plan.is__hub else []
+    list__note = self.list__note() if self.plan.is__hub else []
     now = time.monotonic()
     if not list__problem:
       self.time__problem = None
       self.count__escalate = 0
-      state = "ok"
+      state = "warning" if list__warning else "ok"
     else:
       if self.time__problem is None: self.time__problem = now
       age = now - self.time__problem
@@ -1030,16 +1229,20 @@ class Router:
                      " they are reported and left")
     if state != self.state__said:
       self.state__said = state
-      self.log(f"awareness: {state}" + (f": {'; '.join(list__problem[:3])}" if list__problem else ""))
-    self.health__write(state ,list__problem)
+      said = list__problem or list__warning
+      self.log(f"awareness: {state}" + (f": {'; '.join(said[:3])}" if said else ""))
+    set__now = set(list__problem) | set(list__warning) | set(list__note)
+    self.since = {t: s for t ,s in self.since.items() if t in set__now}
+    self.health__write(state ,self.since__stamp(list__problem) ,self.since__stamp(list__warning) ,self.since__stamp(list__note))
 
-  def health__write(self ,state ,list__problem):
+  def health__write(self ,state ,list__problem ,list__warning=() ,list__note=()):
     "write the report in the router's runtime directory, whole or not at all"
     try:
       self.dirpa__conf.mkdir(mode=0o700 ,exist_ok=True)
       fpa = self.dirpa__conf / FILEN__HEALTH
       fpa__new = self.dirpa__conf / (FILEN__HEALTH + ".new")
-      fpa__new.write_text(json.dumps({"version": Version.VERSION ,"state": state ,"list__problem": list__problem[:20]})
+      fpa__new.write_text(json.dumps({"version": Version.VERSION ,"state": state ,"list__problem": list__problem[:20]
+                                      ,"list__warning": list(list__warning)[:20] ,"list__note": list(list__note)[:20]})
                           ,encoding="utf-8")
       os.replace(fpa__new ,fpa)
     except OSError as error:
@@ -1091,6 +1294,7 @@ class Router:
     self.count__move = {}
     self.time__move = {}
     self.time__gasket = {}
+    self.count__mute_assert = {}
     self.node__apply()
     self.tunnel__apply()
     self.volume__applied = {}

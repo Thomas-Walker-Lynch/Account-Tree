@@ -88,6 +88,7 @@ WINDOW__TITLE = {"child": "child account" ,"make": "make" ,"share": "share" ,"so
 LIST__SOUND_WINDOW = ("patch" ,"weight" ,"strength" ,"aware")
 SIZE__TRANSCRIPT = "files·transcript"   # the files window's transcript, whose height its divider sets
 SECOND__AWARE = 5     # how often the Awareness window reads the routers' reports while it is open
+SECOND__AWARE_LINE = 30    # how often the Sound window reads them again for its awareness line while it is open
 # the items named in the question a delete asks, before "and <n> more"
 DELETE__SHOWN = 12
 KEY__ESCAPE = 0xff1b  # GDK_KEY_Escape
@@ -174,22 +175,34 @@ checkbutton.account-tree-loop check:checked ,checkbutton.account-tree-loop check
   border-color: #c01c28;
   color: white;
 }
-label.account-tree-loop-label {
-  color: #c01c28;
-}
-/* the awareness of each account's sound: as the records say, being
-   repaired, failing, and not in use */
+/* text that tells a state: ok green, a warning or a repair yellow, a
+   failure red. Each colour is the one libadwaita gives that kind of text in
+   its light or its dark style, chosen to be read on that background: a
+   window whose own text is light, on a dark theme, is marked
+   account-tree-dark, and takes the light colours (palette__mark) */
 label.account-tree-aware-ok {
-  color: #26a269;
+  color: #1b8553;
   font-weight: bold;
 }
-label.account-tree-aware-repairing {
-  color: #c64600;
+label.account-tree-aware-warning {
+  color: #9c6e03;
   font-weight: bold;
 }
 label.account-tree-aware-failing {
   color: #c01c28;
   font-weight: bold;
+}
+label.account-tree-loop-label {
+  color: #c01c28;
+}
+.account-tree-dark label.account-tree-aware-ok {
+  color: #8ff0a4;
+}
+.account-tree-dark label.account-tree-aware-warning {
+  color: #f8e45c;
+}
+.account-tree-dark label.account-tree-aware-failing ,.account-tree-dark label.account-tree-loop-label {
+  color: #ff7b63;
 }
 /* the rows of the input weights and broadcast strength panels, packed: the
    buttons as small as their margin, the sliders and the meter no taller
@@ -206,6 +219,25 @@ scale.account-tree-compact {
 levelbar.account-tree-compact trough {
   min-height: 6px;
 }
+/* a mute button pushed in: filled red with white text, which reads on any
+   theme, light or dark; the theme's own pushed state, a slightly darker
+   button, was all but invisible on a dark one, and a muted microphone went
+   unseen */
+button.account-tree-muted ,button.account-tree-muted:hover ,button.account-tree-muted:checked {
+  background: #c01c28;
+  color: #ffffff;
+  font-weight: bold;
+}
+/* a row's name in the patch panel, a button that opens what is known of
+   the row, looking like the label it was */
+button.account-tree-row-name {
+  padding: 0px 2px;
+  min-height: 0px;
+  min-width: 0px;
+}
+textview.account-tree-row-info {
+  font-family: monospace;
+}
 """
 
 def install_css(Gtk):
@@ -217,6 +249,43 @@ def install_css(Gtk):
     provider.load_from_data(PANEL__CSS ,-1)
   Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default() ,provider,
     Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+  palette__follow(Gtk)
+
+def palette__mark(window):
+  """
+  Mark window account-tree-dark while its own text is light, as on a dark
+  theme, so text that tells a state takes the colours made to be read on a
+  dark background, and unmark it on a light one. It goes by the window's
+  text colour rather than a theme's name, so it holds for any theme. GTK
+  before 4.10 cannot give the colour, and the light colours stay.
+  """
+  if not hasattr(window ,"get_color"): return
+  c = window.get_color()
+  if 0.2126 * c.red + 0.7152 * c.green + 0.0722 * c.blue > 0.5:
+    window.add_css_class("account-tree-dark")
+  else:
+    window.remove_css_class("account-tree-dark")
+
+def palette__follow(Gtk):
+  """
+  Mark each window as it is shown, and every window again when the theme
+  changes, once GTK has restyled them.
+  """
+  from gi.repository import GLib
+  def mark__all():
+    for window in Gtk.Window.list_toplevels(): palette__mark(window)
+    return False
+  def on_items(model ,position ,removed ,added):
+    for i in range(position ,position + added):
+      model.get_item(i).connect("map" ,palette__mark)
+  if hasattr(Gtk.Window ,"get_toplevels"):
+    Gtk.Window.get_toplevels().connect("items-changed" ,on_items)
+  settings = Gtk.Settings.get_default()
+  for name in ("gtk-theme-name" ,"gtk-application-prefer-dark-theme" ,"gtk-interface-color-scheme"):
+    try:
+      settings.connect(f"notify::{name}" ,lambda *_: GLib.idle_add(mark__all))
+    except TypeError:
+      pass     # a setting this GTK does not have
 
 
 def terminal__argv(argv):
@@ -247,10 +316,10 @@ broadcast ends. A bus's own broadcast can be a producer for another bus, and a b
 another's broadcast: those are the bus rows at the bottom.
 
 Rows: the window's account first, then the devices, then its child accounts, then the buses. The grant column is \
-a row's switch; the boxes beside Sound are the whole panel's, one for each matrix. A green cell has the grant, a \
+a row's switch; the box before each matrix's title is the whole matrix's. A green cell has the grant, a \
 blue cell is a connection in force, a dash is set but without the grant. A device cell hatched grey is a device \
 not on this system: its settings are kept for the systems that have it. The right button on a grant cell gives a \
-menu; the menu above each bus number disables, enables, adds or deletes buses.
+menu. The bus panel, right of the matrices, renumbers the buses, and enables, deletes or adds each.
 
 An account is connected as a whole: every program of it plays and hears through the same row. To connect one \
 program apart from the others, run it in a child account of its own.
@@ -1234,6 +1303,8 @@ def build_window_class(Gtk ,GLib):
       self.sound__box = None
       self.sound__sub = {}              # the Sound window's own windows open: key -> the box they are filled in
       self.aware__timer = None
+      self.aware__line_box = None       # the Sound window's awareness line, in a box of its own, while it is open
+      self.aware__line_timer = None
       self.request__text = None
       self.request__buffer = Gtk.TextBuffer()
       self.request__buffer.create_tag("refused" ,foreground="#e05252")
@@ -1309,7 +1380,10 @@ def build_window_class(Gtk ,GLib):
         self.share__box = None
       elif key == "sound":
         self.sound__box = None
-        self.sound__master_box = None
+        self.aware__line_box = None
+        if self.aware__line_timer is not None:
+          GLib.source_remove(self.aware__line_timer)
+          self.aware__line_timer = None
       elif key in LIST__SOUND_WINDOW:
         self.sound__sub.pop(key ,None)
         if key == "aware" and self.aware__timer is not None:
@@ -1697,17 +1771,15 @@ def build_window_class(Gtk ,GLib):
 
     def panel__sound(self):
       """
-      The Sound panel; its title is Sound, the two master switches, one for
-      each matrix, Sound [ ] [ ], then the version of the code this window
-      runs, its last number the pass, so a person sees whether a pass just
-      installed is the one running; a window opened before the install shows
-      the version before it.
+      The Sound panel; its title is Sound, then the version of the code this
+      window runs, its last number the pass, so a person sees whether a pass
+      just installed is the one running; a window opened before the install
+      shows the version before it. The master switches are in the patch
+      panel, each before the title of the matrix it grants.
       """
       frame ,self.sound__box = self.panel("Sound")
       title = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
       title.append(self.label("<b>Sound</b>" ,markup=True ,wrap=False))
-      self.sound__master_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
-      title.append(self.sound__master_box)
       version = self.label(Version.VERSION ,wrap=False ,dim=True)
       version.set_tooltip_text("the version of Account-Tree this window runs; its last number is the pass")
       title.append(version)
@@ -1716,22 +1788,20 @@ def build_window_class(Gtk ,GLib):
       self.sound__fill()
       return frame
 
-    def sound__master_fill(self):
+    def sound__master_check(self ,sound ,end):
       """
-      The master switches of the Sound panel, beside its title, one for each
-      end: first gather, for the producers' matrix, then broadcast, for the
-      consumers', in the order of the matrices. Each box is empty when the grant for its end does not
-      arrive at the window account; a green check when it arrives and the
-      switch is on; a green dash when it arrives and the switch is off. Off,
-      the grant for that end stops at the window account: its own programs
-      and every account below it are silent on that end.
+      The master switch for end, set before the title of its matrix in the
+      patch panel: gather before the producers', broadcast before the
+      consumers', so it is plain what it grants. The box is empty when the
+      grant for its end does not arrive at the window account; a green check
+      when it arrives and the switch is on; a green dash when it arrives and
+      the switch is off. Off, the grant for that end stops at the window
+      account: its own programs and every account below it are silent on
+      that end. None when the sound has no master for end.
       """
-      box = getattr(self ,"sound__master_box" ,None)
-      sound = getattr(self ,"sound" ,None)
-      if box is None or sound is None: return
-      box__clear(box)
       name = self.window_account.name
       for master in sound["list__master"]:
+        if master["end"] != end: continue
         end ,is__on ,is__reached = master["end"] ,master["is__on"] ,master["is__reached"]
         check = Gtk.CheckButton()
         check.add_css_class("account-tree-own")
@@ -1746,7 +1816,8 @@ def build_window_class(Gtk ,GLib):
         check.set_tooltip_text(f"the master switch for {end} ends: {source}; {name} and every account below it are"
                                f" {'on' if is__on else 'silent'} on {end} ends; click to turn it {'off' if is__on else 'on'}")
         check.connect("toggled" ,lambda c ,e=end ,o=is__on: self.sound__own_toggle(f"master.{e}" ,not o))
-        box.append(check)
+        return check
+      return None
 
     def sound__own_toggle(self ,switch ,is__on):
       name = self.window_account.name
@@ -1797,20 +1868,15 @@ def build_window_class(Gtk ,GLib):
       lines, the awareness in a line, and the buttons that open the parts of
       the patch panel.
       """
-      self.sound__master_fill()
       problem = getattr(self ,"router__problem" ,None)
       if problem:
         box.append(self.label(problem))
       if not sound["is__configured"]:
         box.append(self.label("sound is not configured for the tree yet: the first switch or permit set, or the first bus made,"
                               " makes the default buses" ,dim=True))
-      # the toolbar: sound functions, for the whole patch panel, help, and
-      # read again
+      # the toolbar: help, and read again; the buses are made, numbered and
+      # deleted in the patch panel's bus panel
       toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
-      toolbar.append(self.menu_button("sound functions"
-                                      ,[("renumber buses" ,is__login ,lambda: self.sound__bus_renumber())]
-                                      ,"number the buses 1, 2, 3 from left to right" if is__login
-                                      else "the login account's window changes the buses"))
       help_ = Gtk.MenuButton(label="help")
       popover = Gtk.Popover()
       text = Gtk.Label(label=TEXT__SOUND_HELP ,wrap=True ,xalign=0)
@@ -1825,10 +1891,16 @@ def build_window_class(Gtk ,GLib):
       box.append(toolbar)
       for line in self.list__sound_line(sound):
         box.append(self.label(line))
-      # the awareness, in a line
-      list__health = self.sound__health()
-      if list__health is not None:
-        box.append(self.aware__line(list__health))
+      # the awareness, in a line: a status, so it is read again, the routers'
+      # reports being rewritten every five seconds; once a little after the
+      # window is filled, as after a change the routers report the new state
+      # within five seconds, and then every half minute while it is open
+      self.aware__line_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+      box.append(self.aware__line_box)
+      self.aware__line_refresh()
+      GLib.timeout_add_seconds(SECOND__AWARE + 2 ,lambda: self.aware__line_refresh() and False)
+      if self.aware__line_timer is None:
+        self.aware__line_timer = GLib.timeout_add_seconds(SECOND__AWARE_LINE ,self.aware__line_tick)
       row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
       for key ,tip in (("patch" ,"the two matrices: which signal producers reach each bus, and which consumers hear it")
                        ,("weight" ,"how loud each signal consumer takes in what reaches it")
@@ -1889,8 +1961,19 @@ def build_window_class(Gtk ,GLib):
                            ,("broadcast" ,"Signal consumers from bus broadcast")):
           frame ,inner = self.panel(title)
           frame.set_valign(Gtk.Align.START)
+          # the master switch for the matrix's end, before its title
+          check = self.sound__master_check(sound ,end)
+          if check is not None:
+            heading = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
+            heading.append(check)
+            heading.append(self.label(f"<b>{title}</b>" ,markup=True ,wrap=False))
+            frame.set_label_widget(heading)
           inner.append(self.sound__matrix(sound ,is__login ,end))
           side.append(frame)
+        frame ,inner = self.panel("Bus")
+        frame.set_valign(Gtk.Align.START)
+        inner.append(self.sound__bus_panel(sound ,is__login))
+        side.append(frame)
         box.append(side)
         if any(link["is__cycle"] for link in sound["list__bus_link"]):
           box.append(self.label("red: links between buses that form a loop; the hub does not make them while the loop is closed"
@@ -1913,17 +1996,40 @@ def build_window_class(Gtk ,GLib):
       "the awareness in a line, for the Sound window"
       list__bad = [h for h in list__health if h["state"] in ("stopped" ,"failing" ,"repairing" ,"unreached")]
       list__running = [h for h in list__health if h["state"] not in ("no session" ,"not here")]
+      list__warning = [w for h in list__health for w in h.get("list__warning") or []]
+      list__note = [n for h in list__health for n in h.get("list__note") or []]
       if not list__bad:
-        widget = self.label(f"awareness: the sound of each account in use, {len(list__running)}, is as the patch panel says")
-        widget.add_css_class("account-tree-aware-ok")
+        text = f"awareness: the sound of each account in use, {len(list__running)}, is as the patch panel says"
+        if list__warning:
+          text += f"; {len(list__warning)} warning{'s' if len(list__warning) > 1 else ''}: {list__warning[0]}"
+        elif list__note:
+          text += f"; {len(list__note)} note{'s' if len(list__note) > 1 else ''}: {list__note[0]}"
+        widget = self.label(text)
+        widget.add_css_class("account-tree-aware-warning" if list__warning else "account-tree-aware-ok")
         return widget
       first = list__bad[0]
       widget = self.label(f"awareness: {len(list__bad)} of {len(list__running)} accounts in use differ from the patch panel;"
                           f" {AccountTree.short_name(first['account'])}: {first['state']}"
                           + (f", {first['list__problem'][0]}" if first["list__problem"] else ""))
       widget.add_css_class("account-tree-aware-failing" if any(h["state"] in ("stopped" ,"failing") for h in list__bad)
-                           else "account-tree-aware-repairing")
+                           else "account-tree-aware-warning")
       return widget
+
+    def aware__line_refresh(self):
+      "read the routers' reports and put the awareness line in the Sound window, while it is open; True when it is"
+      holder = self.aware__line_box
+      if holder is None: return False
+      list__health = self.sound__health()
+      box__clear(holder)
+      if list__health is not None:
+        holder.append(self.aware__line(list__health))
+      return True
+
+    def aware__line_tick(self):
+      "every half minute while the Sound window is open, its awareness line read again"
+      if self.aware__line_refresh(): return True
+      self.aware__line_timer = None
+      return False
 
     def aware__tick(self):
       "read the routers' reports again, while the Awareness window is open"
@@ -1946,7 +2052,13 @@ def build_window_class(Gtk ,GLib):
       half a minute, or start router does now; unreached, its PipeWire not
       answering; no session, the account not in use, with no sound to keep.
       Each router's version is shown, so one running code older than this
-      window is seen.
+      window is seen. A warning, in yellow, is something the router sees but
+      does not repair, as a granted microphone giving only zeros; with
+      warnings and no problem the state is warning. A note, in the plain
+      colour, is something in effect as the records say that a person looking
+      for missing sound needs to know, as a device muted by its own row. Each
+      says since when it has held: the window shows conditions in effect, a
+      summary of the router's journal, which keeps the events.
       """
       list__health = self.sound__health()
       if list__health is None:
@@ -1964,8 +2076,9 @@ def build_window_class(Gtk ,GLib):
         name.set_tooltip_text(h["account"])
         grid.attach(name ,0 ,i ,1 ,1)
         state = self.label(h["state"] ,wrap=False ,dim=h["state"] in ("no session" ,"not here"))
-        css = {"ok": "account-tree-aware-ok" ,"repairing": "account-tree-aware-repairing" ,"unreached": "account-tree-aware-repairing"
-               ,"failing": "account-tree-aware-failing" ,"stopped": "account-tree-aware-failing"}.get(h["state"])
+        css = {"ok": "account-tree-aware-ok" ,"warning": "account-tree-aware-warning" ,"repairing": "account-tree-aware-warning"
+               ,"unreached": "account-tree-aware-warning" ,"failing": "account-tree-aware-failing"
+               ,"stopped": "account-tree-aware-failing"}.get(h["state"])
         if css: state.add_css_class(css)
         grid.attach(state ,1 ,i ,1 ,1)
         version = self.label(h["version"] ,wrap=False ,dim=h["version"] == Version.VERSION)
@@ -1978,9 +2091,20 @@ def build_window_class(Gtk ,GLib):
           start.add_css_class("account-tree-compact")
           start.connect("clicked" ,lambda b ,n=h["account"]: self.sound__router_start(n))
           grid.attach(start ,3 ,i ,1 ,1)
+        differ = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         problem = self.label("; ".join(h["list__problem"]) if h["list__problem"] else "" ,wrap=True)
         problem.set_max_width_chars(70)
-        grid.attach(problem ,4 ,i ,1 ,1)
+        differ.append(problem)
+        for text in h.get("list__warning") or []:
+          warning = self.label(f"warning: {text}" ,wrap=True)
+          warning.set_max_width_chars(70)
+          warning.add_css_class("account-tree-aware-warning")
+          differ.append(warning)
+        for text in h.get("list__note") or []:
+          note = self.label(f"note: {text}" ,wrap=True)
+          note.set_max_width_chars(70)
+          differ.append(note)
+        grid.attach(differ ,4 ,i ,1 ,1)
       box.append(grid)
 
     def sound__router_start(self ,name):
@@ -2037,13 +2161,13 @@ def build_window_class(Gtk ,GLib):
       other's. The window account's grant cell is its self switch, for its
       own programs alone: off, blank; on, full while the window account
       carries the grant for the end, gray while it does not. The master
-      switches, for the whole panel, are beside the panel's title. A
+      switch for the matrix's end is before the matrix's title. A
       device's grant cell is hatched when the device is not on this system:
       it cannot be granted sound here, and its settings are kept. The right
       button on a grant cell gives a menu: grant on, grant off, and for a
       device not on this system, delete row. A permit is blue only while its
       row has the grant; held in a row without the grant, it is a dash. The
-      devices, the bus rows and the bus menus are the hub's, set only in the
+      devices, the bus rows and the bus panel are the hub's, set only in the
       login account's window.
       """
       list__bus = sound["list__bus"]
@@ -2052,17 +2176,7 @@ def build_window_class(Gtk ,GLib):
       set__loop = {n for link in sound["list__bus_link"] if link["is__cycle"] for n in (link["from"] ,link["to"])}
       set__off = {bus["number"] for bus in list__bus if bus["is__off"]}
       grid = Gtk.Grid(column_spacing=PAD ,row_spacing=PAD)
-      # the bus menus, then the headings
-      for column ,bus in enumerate(list__bus ,2):
-        number = bus["number"]
-        menu = self.menu_button("" ,[
-          ("disable bus" ,is__login and not bus["is__off"] ,lambda n=number: self.sound__bus_enable(n ,False))
-          ,("enable bus" ,is__login and bus["is__off"] ,lambda n=number: self.sound__bus_enable(n ,True))
-          ,("add bus to the right" ,is__login ,lambda n=number: self.sound__bus_add(n))
-          ,("delete bus" ,is__login ,lambda n=number: self.sound__bus_delete(n))
-        ] ,f"bus {number}" + ("" if is__login else ": the login account's window changes the buses"))
-        menu.set_halign(Gtk.Align.CENTER)
-        grid.attach(menu ,column ,0 ,1 ,1)
+      # the headings; the buses are made, enabled and deleted in the bus panel
       row_head = self.label("<b>row</b>" ,markup=True ,wrap=False)
       row_head.set_xalign(1)
       grid.attach(row_head ,0 ,1 ,1 ,1)
@@ -2091,7 +2205,15 @@ def build_window_class(Gtk ,GLib):
       for i ,(text ,row) in enumerate(list__row ,2):
         is__own = i == 2
         is__absent = row["kind"] == "device" and not row["is__present"]
-        label = self.label(text ,wrap=False ,dim=is__absent or (row["kind"] == "bus" and row["name"] in set__off))
+        # a row muted by its own volume, its broadcast strength among the
+        # producers or its input weight among the consumers, says so in red
+        # beside its name, so the mute is seen where the sound is routed
+        is__muted = row["kind"] != "bus" and (row["is__mute"] if end == "gather" or row["kind"] == "device"
+                                              else row["is__weight_mute"])
+        label = self.label(f"{text} (muted)" if is__muted else text ,wrap=False
+                           ,dim=is__absent or (row["kind"] == "bus" and row["name"] in set__off))
+        if is__muted:
+          label.add_css_class("account-tree-aware-failing")
         # right justified, so each name ends beside its row's cells
         label.set_xalign(1)
         if row["kind"] == "device":
@@ -2103,7 +2225,7 @@ def build_window_class(Gtk ,GLib):
         if row["kind"] == "bus":
           if row["name"] in set__loop:
             label.add_css_class("account-tree-loop-label")
-          grid.attach(label ,0 ,i ,1 ,1)
+          grid.attach(self.row__name(label ,row ,text ,end) ,0 ,i ,1 ,1)
           grid.attach(Gtk.Label(label="") ,1 ,i ,1 ,1)
           for column ,bus in enumerate(list__bus ,2):
             # producers: this bus's broadcast to the column's gather; consumers: the column's broadcast to this bus's gather
@@ -2121,7 +2243,7 @@ def build_window_class(Gtk ,GLib):
             check.connect("toggled" ,lambda c ,k=key ,is__on=link is None: self.sound__link_toggle(k ,is__on))
             grid.attach(check ,column ,i ,1 ,1)
           continue
-        grid.attach(label ,0 ,i ,1 ,1)
+        grid.attach(self.row__name(label ,row ,text ,end) ,0 ,i ,1 ,1)
         marks = {m["permit"]: m["mark"] for m in row["list__mark"]}
         list__cell = [(1 ,f"grant.{end}" ,None)] + [(column ,f"{bus['number']}.{end}" ,bus) for column ,bus in enumerate(list__bus ,2)]
         for column ,permit ,bus in list__cell:
@@ -2173,6 +2295,234 @@ def build_window_class(Gtk ,GLib):
               + ([("delete row" ,True ,lambda r=row: self.sound__device_delete(r))] if is__absent else []))
           grid.attach(check ,column ,i ,1 ,1)
       return grid
+
+    def sound__bus_panel(self ,sound ,is__login):
+      """
+      The bus panel, right of the two matrices: at its top, renumber, which
+      numbers the buses 1, 2, 3 in their order; then a row for each bus: its
+      number, its green grant box, which enables the bus or disables it, its
+      connections kept and nothing passing through it, a - that deletes it,
+      after asking, and a + that adds a bus after it. With no bus, a + alone
+      adds the first. The buses are the hub's, and set only in the login
+      account's window; in another's the panel shows them and changes nothing.
+      """
+      holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL ,spacing=PAD)
+      how = "" if is__login else "; the login account's window changes the buses"
+      renumber = Gtk.Button(label="renumber")
+      renumber.set_tooltip_text("number the buses 1, 2, 3 in their order" + how)
+      renumber.set_sensitive(is__login)
+      renumber.connect("clicked" ,lambda b: self.sound__bus_renumber())
+      holder.append(renumber)
+      grid = Gtk.Grid(column_spacing=PAD ,row_spacing=PAD)
+      for column ,title in enumerate(("bus" ,"grant")):
+        head = self.label(f"<b>{title}</b>" ,markup=True ,wrap=False)
+        head.set_halign(Gtk.Align.CENTER)
+        grid.attach(head ,column ,0 ,1 ,1)
+      list__bus = sound["list__bus"]
+      for i ,bus in enumerate(list__bus ,1):
+        number ,is__off = bus["number"] ,bus["is__off"]
+        name = self.label(str(number) ,wrap=False ,dim=is__off)
+        name.set_halign(Gtk.Align.CENTER)
+        grid.attach(name ,0 ,i ,1 ,1)
+        check = Gtk.CheckButton(halign=Gtk.Align.CENTER)
+        check.add_css_class("account-tree-grant")
+        check.set_active(not is__off)
+        check.set_sensitive(is__login)
+        check.set_tooltip_text(f"bus {number}: {'disabled, its connections kept, nothing passing through it' if is__off else 'enabled'}"
+                               + (f"; click to {'enable' if is__off else 'disable'} it" if is__login else how))
+        check.connect("toggled" ,lambda c ,n=number ,o=is__off: self.sound__bus_enable(n ,o))
+        grid.attach(check ,1 ,i ,1 ,1)
+        delete = Gtk.Button(label="-")
+        delete.add_css_class("account-tree-compact")
+        delete.set_sensitive(is__login)
+        delete.set_tooltip_text(f"delete bus {number}, and every connection to it" + how)
+        delete.connect("clicked" ,lambda b ,n=number: self.sound__bus_delete_ask(n))
+        grid.attach(delete ,2 ,i ,1 ,1)
+        add = Gtk.Button(label="+")
+        add.add_css_class("account-tree-compact")
+        add.set_sensitive(is__login)
+        add.set_tooltip_text(f"add a bus after bus {number}" + how)
+        add.connect("clicked" ,lambda b ,n=number: self.sound__bus_add(n))
+        grid.attach(add ,3 ,i ,1 ,1)
+      if not list__bus:
+        add = Gtk.Button(label="+")
+        add.add_css_class("account-tree-compact")
+        add.set_sensitive(is__login)
+        add.set_tooltip_text("add the first bus" + how)
+        add.connect("clicked" ,lambda b: self.sound__bus_add(0))
+        grid.attach(add ,3 ,1 ,1 ,1)
+      holder.append(grid)
+      return holder
+
+    def sound__bus_delete_ask(self ,number):
+      "delete bus number, after asking: its connections, the permits on its ends and its links, go with it"
+      bus = next((b for b in (getattr(self ,"sound" ,None) or {}).get("list__bus" ,[]) if b["number"] == number) ,None)
+      list__line = []
+      if bus is not None:
+        list__line.append(f"gather end: {', '.join(bus['list__gather']) or 'nothing'}")
+        list__line.append(f"broadcast end: {', '.join(bus['list__broadcast']) or 'nothing'}")
+      ConfirmWindow(self ,f"delete bus {number}" ,f"Delete bus {number}? Its connections go with it:"
+                    ,list__line ,"Delete" ,lambda: self.sound__bus_delete(number)).present()
+
+    # ---- what is known of a row
+
+    def row__name(self ,label ,row ,text ,end):
+      """
+      A row's name in the patch panel: its label in a flat button, which
+      opens the row's information window. The label keeps its tooltip and
+      its right button menu.
+      """
+      button = Gtk.Button(child=label)
+      button.add_css_class("flat")
+      button.add_css_class("account-tree-row-name")
+      button.set_halign(Gtk.Align.END)
+      button.connect("clicked" ,lambda b: self.row__info_open(row ,text ,end))
+      return button
+
+    def row__info_open(self ,row ,text ,end):
+      """
+      The information window of a row of the patch panel: what the records
+      hold for it, what the hub is to do with it and why, what this account's
+      PipeWire holds for it now, and what awareness says of it, as text to
+      read, select and copy whole, for a report. Read again reads it all again.
+      """
+      window = Gtk.Window(title=f"Account-Tree: {self.window_account.name}: {text}")
+      window.set_default_size(760 ,560)
+      root = self.get_root() if hasattr(self ,"get_root") else None
+      if isinstance(root ,Gtk.Window): window.set_transient_for(root)
+      box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL ,spacing=PAD
+                    ,margin_top=PAD ,margin_bottom=PAD ,margin_start=PAD ,margin_end=PAD)
+      bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
+      copy = Gtk.Button(label="copy")
+      again = Gtk.Button(label="read again")
+      bar.append(copy)
+      bar.append(again)
+      box.append(bar)
+      view = Gtk.TextView(editable=False ,cursor_visible=False ,wrap_mode=Gtk.WrapMode.WORD_CHAR)
+      view.add_css_class("account-tree-row-info")
+      scroll = Gtk.ScrolledWindow(vexpand=True)
+      scroll.set_child(view)
+      box.append(scroll)
+      window.set_child(box)
+      def fill():
+        view.get_buffer().set_text(self.row__info_text(row ,text ,end))
+      def to_clipboard():
+        buffer = view.get_buffer()
+        content = buffer.get_text(buffer.get_start_iter() ,buffer.get_end_iter() ,False)
+        provider = Gdk.ContentProvider.new_for_bytes("text/plain;charset=utf-8" ,GLib.Bytes.new(content.encode("utf-8")))
+        window.get_clipboard().set_content(provider)
+        copy.set_label("copied")
+        GLib.timeout_add_seconds(2 ,lambda: copy.set_label("copy") or False)
+      copy.connect("clicked" ,lambda b: to_clipboard())
+      again.connect("clicked" ,lambda b: fill())
+      fill()
+      window.present()
+
+    def row__info_text(self ,row ,text ,end):
+      """
+      The text of a row's information window. Its parts:
+
+        the row       its name in the panel and in full, the time, in UTC,
+                      the version, and the account the window runs under
+        patch panel   for each end the row has: its grant switch, and the
+                      buses its permits put it on; its volumes, with limit
+                      and mute; for a device, whether the hub mutes it, and
+                      why: its own row's mute, or no grant
+        PipeWire      for each node that carries the row in this account's
+                      PipeWire, Sound·Inspect's lines: ids, names, state,
+                      volume and mute as the node and its route have them,
+                      whether it can be muted, and its links
+        awareness     what the routers report of it
+      """
+      import Sound·Inspect as Inspect
+      sound = getattr(self ,"sound" ,None) or {"list__bus": [] ,"login": "" ,"list__row": []}
+      is__hub = self.window_account.name == sound.get("login")
+      kind = row["kind"]
+      line = [f"{text}  ({'device' if kind == 'device' else 'bus' if kind == 'bus' else 'account'})"
+              ,f"as of UTC {time.strftime('%Y-%m-%d %H:%M:%S' ,time.gmtime())}; Account-Tree {Version.VERSION};"
+               f" window under {self.window_account.name}"]
+      if kind == "device":
+        line.append(f"node name: {row['name']}")
+        if row.get("description__device"): line.append(f"PipeWire's description: {row['description__device']}")
+        line.append("on this system: " + ("yes" if row.get("is__present") else "no; its settings are kept"))
+      elif kind == "account":
+        line.append(f"account: {row['name']}")
+      line += ["" ,"patch panel"]
+      if kind == "bus":
+        bus = next((b for b in sound["list__bus"] if b["number"] == row["name"]) ,None)
+        if bus is not None:
+          line.append(f"  {'disabled' if bus['is__off'] else 'enabled'}")
+          line.append(f"  broadcast strength: {bus['volume__percent']}%, limit {bus['limit__percent']}%"
+                      + (", muted" if bus["is__mute"] else ""))
+          line.append(f"  input weight: {bus['weight__percent']}%, limit {bus['weight_limit__percent']}%"
+                      + (", muted" if bus["is__weight_mute"] else ""))
+          line.append(f"  gather end: {', '.join(bus['list__gather']) or 'nothing'}")
+          line.append(f"  broadcast end: {', '.join(bus['list__broadcast']) or 'nothing'}")
+        names = [f"Account-Tree.bus.{row['name']}" ,f"Account-Tree.bus.{row['name']}.weight"]
+      else:
+        marks = {m["permit"]: m["mark"] for m in row.get("list__mark") or []}
+        for e in ("gather" ,"broadcast"):
+          grant = marks.get(f"grant.{e}" ,"none")
+          if grant == "none": continue
+          on = [p.partition(".")[0] for p ,m in sorted(marks.items())
+                if p.endswith(f".{e}") and not p.startswith("grant.") and m in ("full" ,"gray")]
+          line.append(f"  {e} ends: grant {SWITCH__SYMBOL.get(grant ,grant)}; on "
+                      + (("bus " + ", ".join(on)) if on else "no bus"))
+        if kind == "device":
+          is__source = marks.get("grant.gather" ,"none") != "none"
+          what = "broadcast strength" if is__source else "input weight"
+          line.append(f"  {what}: {row['volume__percent']}%, limit {row['limit__percent']}%"
+                      + (", muted" if row["is__mute"] else ""))
+          grant = marks.get(f"grant.{'gather' if is__source else 'broadcast'}" ,"blank")
+          if grant != "full":
+            line.append("  so the hub mutes the device: its row has no grant in force")
+          elif row["is__mute"]:
+            line.append(f"  so the hub mutes the device: its {what} row is muted")
+          else:
+            line.append(f"  so the hub sets the device to {min(row['volume__percent'] ,row['limit__percent'])}%, not muted")
+          names = [row["name"]]
+        else:
+          line.append(f"  broadcast strength: {row['volume__percent']}%, limit {row['limit__percent']}%"
+                      + (", muted" if row["is__mute"] else ""))
+          line.append(f"  input weight: {row['weight__percent']}%, limit {row['weight_limit__percent']}%"
+                      + (", muted" if row["is__weight_mute"] else ""))
+          if row["name"] == self.window_account.name:
+            names = ["Account-Tree.gasket.gather" ,"Account-Tree.gasket.broadcast"] + (
+              ["Account-Tree.gasket.broadcast.weight"] if is__hub else [])
+          elif is__hub:
+            names = [f"Account-Tree.gather.{row['name']}" ,f"Account-Tree.broadcast.{row['name']}"]
+          else:
+            names = []
+      line += ["" ,f"in the PipeWire of {self.window_account.name}" + (", the hub" if is__hub else "")]
+      if not names:
+        line.append("  its nodes are in the hub's PipeWire; the login account's window shows them")
+      list__object = Inspect.list__object()
+      for name in names:
+        # a bus's weight node is made only while another bus feeds it
+        if name.endswith(".weight") and not isinstance(list__object ,str) and Inspect.node__by_name(list__object ,name) is None:
+          continue
+        line.append(f"  {name}")
+        line += [f"    {l}" for l in Inspect.list__fact(list__object ,name)]
+      line += ["" ,"awareness"]
+      list__health = self.sound__health()
+      if list__health is None:
+        line.append("  the routers' reports could not be read")
+      else:
+        found = False
+        keys = [k for k in (text ,row.get("description") ,str(row["name"]) if kind != "bus" else f"bus {row['name']}") if k]
+        for h in list__health:
+          is__own = kind == "account" and h["account"] == row["name"]
+          if is__own:
+            found = True
+            line.append(f"  {AccountTree.short_name(h['account'])}: {h['state']}, router {h['version'] or '-'}")
+          for group in ("list__problem" ,"list__warning" ,"list__note"):
+            for t in h.get(group) or []:
+              if is__own or any(k in t for k in keys):
+                found = True
+                line.append(f"  {group.partition('__')[2]}: {t}")
+        if not found:
+          line.append("  nothing reported of it")
+      return "\n".join(line)
 
     def sound__level(self ,sound ,is__login ,side):
       """
@@ -2288,7 +2638,19 @@ def build_window_class(Gtk ,GLib):
         later()
       volume.connect("value-changed" ,volume_changed)
       limit.connect("value-changed" ,limit_changed)
-      mute.connect("toggled" ,lambda b: send())
+      def mute__show():
+        """
+        A pushed mute button reads muted, filled red; the row's name and its
+        volume dimmed with it, so a muted row is seen at a glance
+        """
+        is__mute = mute.get_active()
+        mute.set_label("muted" if is__mute else "mute")
+        (mute.add_css_class if is__mute else mute.remove_css_class)("account-tree-muted")
+        mute.set_tooltip_text(f"{'muted: nothing passes; click to unmute' if is__mute else 'not muted; click to mute'}")
+        for w in (name ,volume):
+          (w.add_css_class if is__mute or not is__able else w.remove_css_class)("dim-label")
+      mute__show()
+      mute.connect("toggled" ,lambda b: (mute__show() ,send()))
       reset.connect("clicked" ,reset_clicked)
       for column ,w in enumerate((mute ,reset ,limit ,volume ,meter) ,1):
         grid.attach(w ,column ,i ,1 ,1)

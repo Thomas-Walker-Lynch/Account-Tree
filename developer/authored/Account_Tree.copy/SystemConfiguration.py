@@ -199,12 +199,22 @@ def user_unit__write(log ,preview):
   if not file__write(DIRPA__USER_UNIT / UNIT__ROUTER ,user_unit_text() ,log ,preview): return False
   link = DIRPA__USER_UNIT / "default.target.wants" / UNIT__ROUTER
   target = DIRPA__USER_UNIT / UNIT__ROUTER
+  # every account's systemd user instance reads default.target.wants, so it
+  # is 0755; mkdir's mode is cut by the umask, and under a umask of 077 it
+  # was made 0700, which no account could read, and no account's router was
+  # started by it: the mode is given after, and a directory made so is mended
+  wants = link.parent
+  if wants.is_dir() and os.stat(wants).st_mode & 0o755 != 0o755:
+    if not act(log ,preview ,str(wants) ,lambda: os.chmod(wants ,os.stat(wants).st_mode & 0o7777 | 0o755)): return False
+    log.line("would mend" if preview else "mended" ,str(wants) ,"made readable by every account, mode 0755, so each account's systemd reads the router's link")
   if link.is_symlink() and os.readlink(link) == str(target):
     log.line("kept" ,str(link) ,"the router is enabled for every account"); return True
   if link.exists() or link.is_symlink():
     log.error(str(link) ,"exists and was not made by Account-Tree; it is left as it is"); return False
   def make():
-    link.parent.mkdir(mode=0o755 ,exist_ok=True)
+    if not wants.is_dir():
+      wants.mkdir()
+      os.chmod(wants ,0o755)
     os.symlink(target ,link)
   if not act(log ,preview ,str(link) ,make): return False
   log.line("enabled" ,UNIT__ROUTER ,"for every account, from its next systemd user instance or daemon-reload")

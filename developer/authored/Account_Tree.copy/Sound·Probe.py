@@ -24,9 +24,11 @@ What is looked at, in the account the probe runs under:
   node               each audio node and stream of the account's PipeWire:
                      id, media class, node name, description
   device             each sound device, a sink or a source not Account-
-                     Tree's own, with the names PipeWire gives it: its
-                     node name, its nick, its description, and its
-                     profile's description
+                     Tree's own: its ids and the names PipeWire gives it,
+                     its profile and state, its volume and mute as the
+                     node and as its route have them, whether it can be
+                     muted, whether WirePlumber keeps its route's
+                     settings, and its links
   link               every link, as pw-link -l lists them
   target             the default metadata: each stream's target, and the
                      default sink and source
@@ -39,6 +41,7 @@ import json ,os ,pwd ,shutil ,stat ,subprocess ,time
 from pathlib import Path
 
 from Version import VERSION
+import Sound·Inspect as Inspect
 
 UNIT__ROUTER = "Account-Tree_router.service"
 DIRPA__BUS = Path("/run/Account-Tree/bus")
@@ -103,9 +106,12 @@ def section__fifo():
   """
   The account's two FIFOs to the hub, looked at by name: the directories
   holding them are root's, mode 0711, which an account passes through and
-  cannot list. The login account has none of its own.
+  cannot list. The login account is the hub, which holds the other end of
+  each child's FIFOs, and has none of its own.
   """
   account = pwd.getpwuid(os.getuid()).pw_name
+  if "·" not in account:
+    return f"{account} is a login account, the hub: it has no FIFO of its own; its children's are read by its router"
   list__line = []
   for end in ("gather" ,"broadcast"):
     fpa = DIRPA__BUS / account / end
@@ -146,16 +152,16 @@ def section__node():
   return "\n".join(f"{i:>5}  {c:<22} {n}  ({d})" for i ,c ,n ,d in list__node) or "(no audio node)"
 
 def section__device():
-  list__props = list__node_props()
-  if isinstance(list__props ,str): return list__props
+  list__object = Inspect.list__object()
+  if isinstance(list__object ,str): return f"({list__object})"
   list__line = []
-  for i ,props in list__props:
-    if props.get("media.class") not in ("Audio/Sink" ,"Audio/Source" ,"Audio/Source/Virtual"): continue
+  for o in list__object:
+    props = Inspect.props__of(o)
+    if not str(o.get("type" ,"")).endswith(":Node"): continue
+    if props.get("media.class") not in ("Audio/Sink" ,"Audio/Source"): continue
     if str(props.get("account_tree.stream" ,"")).lower() in ("true" ,"1"): continue
-    list__line += [f"{i:>5}  {props.get('node.name' ,'')}"
-                   ,f"       nick: {props.get('node.nick' ,'-')}"
-                   ,f"       description: {props.get('node.description' ,'-')}"
-                   ,f"       profile: {props.get('device.profile.description' ,'-')}"]
+    if str(props.get("node.name" ,"")).startswith("Account-Tree."): continue
+    list__line += [props.get("node.name" ,"")] + [f"  {line}" for line in Inspect.list__fact(list__object ,props.get("node.name"))]
   return "\n".join(list__line) or "(no sound device)"
 
 def list__section():

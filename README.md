@@ -54,7 +54,7 @@ A storage account carries a uid of its own database's, and each machine gives it
 
 Each account runs its own PipeWire under its own `systemd --user`. No sound socket is shared between accounts, deliberately, since a shared socket would be a channel between them. The login account's PipeWire, the **hub**, holds the sound devices and a set of **buses** the person makes. Each bus has a gather end, which adds up what is connected to it, and a broadcast end, which sends that sum to whatever is connected to it.
 
-The patch panel connects accounts and devices to bus ends. Its rows are accounts and devices, its columns buses; the green grant column lets a parent decide whether sound reaches a child at all, and the blue boxes connect a row to a bus.
+The patch panel connects accounts and devices to bus ends. Its rows are accounts and devices, its columns buses; the green grant column lets a parent decide whether sound reaches a child at all, and the blue boxes connect a row to a bus. A device without the grant is muted at the device, so a headset's mute light shows it. Clicking a row's name opens what is known of it, from the records and from PipeWire, as text to copy into a report.
 
 ![The patch panel: Thomas and the child developer on bus 1, a microphone on bus 2](document/screenshot_patch_panel.png)
 
@@ -62,7 +62,7 @@ Every account has a **gasket**: two nodes of its own PipeWire that never change,
 
 Each connection has a level: an **input weight** on what a signal consumer hears and a **broadcast strength** on what a signal producer gives. Read as a neural network, the matrices are its connections, the input weights its weights, and the broadcast strengths the strengths of its neurons.
 
-Each account's sound router checks every five seconds that what PipeWire is doing matches the patch panel, repairs a difference, and reports. The Awareness window shows the report for every account in use. The panel speaks of *signals* rather than sound: sound is the pressure wave in the room, and a speaker, which makes sound, is a signal consumer.
+Each account's sound router checks every five seconds that what PipeWire is doing matches the patch panel, repairs a difference, and reports. It also warns of what it cannot repair, such as a microphone giving only exact zeros, the mark of a headset muted by its own button, which no program can see, and notes what is in effect, such as a device muted by its own row. Each line says since when it has held: the window shows conditions in effect, and the journal keeps the events. The Awareness window shows the report for every account in use. The panel speaks of *signals* rather than sound: sound is the pressure wave in the room, and a speaker, which makes sound, is a signal consumer.
 
 
 ## Removable storage

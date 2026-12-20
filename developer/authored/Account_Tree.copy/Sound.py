@@ -857,15 +857,28 @@ def route__show(system_db ,storage_db ,account):
                            ,"limit__percent": bus["limit__percent"] ,"is__mute": bus["is__mute"]})
       list__volume.append({"kind": "bus_weight" ,"name": str(bus["number"]) ,"volume__percent": bus["weight__percent"]
                            ,"limit__percent": bus["weight_limit__percent"] ,"is__mute": bus["is__weight_mute"]})
+    # a device whose row does not have the grant is muted: the grant decides
+    # whether the device gives or takes sound at all, and a headset's mute
+    # light then shows it
     if list__bus_:
       for device in list__device_row(storage_db ,login):
-        list__volume.append({"kind": "device" ,"name": device["node_name"]
-                             ,**device_row__volume(storage_db ,login ,device["node_name"])})
+        volume = device_row__volume(storage_db ,login ,device["node_name"])
+        is__granted = (device_row__is_on(storage_db ,login ,device["node_name"])
+                       and is__carried(system_db ,storage_db ,login ,login_name ,DEVICE__KIND_END[device["kind"]]))
+        list__volume.append({"kind": "device" ,"name": device["node_name"] ,**volume
+                             ,"is__mute": volume["is__mute"] or not is__granted
+                             ,"mute__by": "grant" if not is__granted else ("row" if volume["is__mute"] else "")
+                             ,"description": device["description"]})
     for a in list__tree(storage_db ,login):
       name__a = system_name__in_use(system_db ,database_uuid ,a)
       if name__a is not None:
         list__volume.append({"kind": "account" ,"name": name__a ,**account__volume(storage_db ,a)})
         list__volume.append({"kind": "account_weight" ,"name": name__a ,**account__weight(storage_db ,a)})
+  # why each is muted, when it is: its row's mute, or a device's grant; and
+  # the name the panel shows, for the router's notes
+  for v in list__volume:
+    v.setdefault("mute__by" ,"row" if v["is__mute"] else "")
+    v.setdefault("description" ,"")
   return {
     "is__hub": is__hub
     ,"is__configured": is__configured_
@@ -937,7 +950,7 @@ UNIT__ROUTER = "Account-Tree_router.service"
 def health__read(uid):
   """
   The report the router under uid last wrote, a dictionary of version,
-  state, list__problem and age__second, or None. Read as root on another
+  state, list__problem, list__warning, list__note and age__second, or None. Read as root on another
   account's behalf, so without following a link at any step below
   /run/user, and only a plain file of uid's own: an account cannot make its
   report a way to read another file.
@@ -969,9 +982,13 @@ def health__read(uid):
     return None
   if not isinstance(value ,dict):
     return None
-  list__problem = value.get("list__problem")
+  def texts(key):
+    "the sentences under key, each cut to 300 characters, 20 at most; none when they are not a list"
+    found = value.get(key)
+    return [t[:300] for t in (found if isinstance(found ,list) else []) if isinstance(t ,str)][:20]
+  # a router older than the warnings writes none
   return {"version": str(value.get("version" ,""))[:40] ,"state": str(value.get("state" ,""))[:20]
-          ,"list__problem": [p[:300] for p in (list__problem if isinstance(list__problem ,list) else []) if isinstance(p ,str)][:20]
+          ,"list__problem": texts("list__problem") ,"list__warning": texts("list__warning") ,"list__note": texts("list__note")
           ,"age__second": max(0 ,int(time.time() - status.st_mtime))}
 
 def health__of(system_db ,database_uuid ,account):
@@ -983,19 +1000,23 @@ def health__of(system_db ,database_uuid ,account):
   """
   name = system_name__in_use(system_db ,database_uuid ,account)
   if name is None:
-    return {"account": account["name"] ,"state": "not here" ,"version": "" ,"age__second": 0 ,"list__problem": []}
+    return {"account": account["name"] ,"state": "not here" ,"version": "" ,"age__second": 0 ,"list__problem": []
+            ,"list__warning": [] ,"list__note": []}
   try:
     uid = pwd.getpwnam(name).pw_uid
   except KeyError:
-    return {"account": name ,"state": "not here" ,"version": "" ,"age__second": 0 ,"list__problem": []}
+    return {"account": name ,"state": "not here" ,"version": "" ,"age__second": 0 ,"list__problem": []
+            ,"list__warning": [] ,"list__note": []}
   report = health__read(uid)
   if report is not None and report["age__second"] <= SECOND__HEALTH_STALE:
     return {"account": name ,**report}
   if not os.path.isdir(f"/run/user/{uid}/systemd"):
-    return {"account": name ,"state": "no session" ,"version": "" ,"age__second": 0 ,"list__problem": []}
+    return {"account": name ,"state": "no session" ,"version": "" ,"age__second": 0 ,"list__problem": []
+            ,"list__warning": [] ,"list__note": []}
   return {"account": name ,"state": "stopped" ,"version": report["version"] if report else ""
           ,"age__second": report["age__second"] if report else 0
-          ,"list__problem": ["its sound router is not running, though the account is in use"]}
+          ,"list__problem": ["its sound router is not running, though the account is in use"] ,"list__warning": []
+          ,"list__note": []}
 
 def health__show(system_db ,storage_db ,account):
   "the health of account's sound and of each account below it, in tree order"
@@ -1532,7 +1553,9 @@ def present__write(storage_db ,login ,list__node_name ,log ,preview):
   except OSError:
     pass
   def write():
-    DIRPA__DEVICE.mkdir(mode=0o755 ,parents=True ,exist_ok=True)
+    if not DIRPA__DEVICE.is_dir():
+      DIRPA__DEVICE.mkdir(parents=True)
+      os.chmod(DIRPA__DEVICE ,0o755)     # given after, as mkdir's mode is cut by the umask
     temporary = fpa.with_name(f".{fpa.name}.Account-Tree")
     temporary.write_text(text ,encoding="utf-8")
     os.chmod(temporary ,0o644)
