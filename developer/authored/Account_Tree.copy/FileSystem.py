@@ -131,7 +131,7 @@ def request(function ,*argument ,**option):
     except OSError as error:
       raise FileSystemError(f"the Eanpi server: {error}")
   if reply.get("status") == "error":
-    raise FileSystemError(f"the Eanpi server refused: {reply.get('error')}: {reply.get('message')}")
+    raise FileSystemError(f"the Eanpi server answered {reply.get('error')}: {reply.get('message')}")
   return reply
 
 def status():

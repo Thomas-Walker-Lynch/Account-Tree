@@ -889,6 +889,33 @@ def build_window_class(Gtk ,GLib):
     "whether a report says something was not done"
     return any(line.startswith(("not done" ,"placed nothing" ,"deleted nothing")) for line in list__line)
 
+  # a warning's colour in a transcript: an amber that reads on a light and on a
+  # dark background alike, as the red of a refusal does
+  COLOR__WARNING = "#c88800"
+
+  def is__warning(line):
+    "whether a line of a report is a warning, such as a transfer's sanity check gives"
+    return line.startswith("warning")
+
+  def tag__make(buffer):
+    "the tags a report is shown with: refused, red, and warning, amber"
+    buffer.create_tag("refused" ,foreground="#e05252")
+    buffer.create_tag("warning" ,foreground=COLOR__WARNING)
+
+  def report__insert(buffer ,head ,list__line):
+    """
+    Add a report at the end of buffer: head, then each line, indented. A
+    report of something not done is red, head and every line; a warning is
+    amber, in a report done or not.
+    """
+    tag__report = "refused" if is__refusal(list__line) else None
+    def insert(text ,tag):
+      if tag is None: buffer.insert(buffer.get_end_iter() ,text)
+      else: buffer.insert_with_tags_by_name(buffer.get_end_iter() ,text ,tag)
+    insert(head + "\n" ,tag__report)
+    for line in list__line:
+      insert(f"  {line}\n" ,"warning" if is__warning(line) else tag__report)
+
   def refusal__lines(error):
     "a refused request's report: that it was not done, then why"
     return [f"not done: {error}"] + composer.list__reason(error.output)
@@ -929,7 +956,7 @@ def build_window_class(Gtk ,GLib):
         margin_top=PAD ,margin_bottom=PAD ,margin_start=PAD ,margin_end=PAD)
       self.text = Gtk.TextView(editable=False ,cursor_visible=False ,wrap_mode=Gtk.WrapMode.WORD_CHAR)
       buffer = self.text.get_buffer()
-      buffer.create_tag("refused" ,foreground="#e05252")
+      tag__make(buffer)
       # stays at the end as text is added there: the transcript scrolls to it
       self.mark__end = buffer.create_mark("end" ,buffer.get_end_iter() ,False)
       # the source, then the destination; swap reverses the list
@@ -1090,14 +1117,10 @@ def build_window_class(Gtk ,GLib):
     def note(self ,what ,list__line):
       """
       Add a report at the foot of the transcript, and scroll to it; a report
-      of something not done is red, what and every line of it.
+      of something not done is red, what and every line of it, and a warning
+      amber.
       """
-      buffer = self.text.get_buffer()
-      text = what + "\n" + "".join(f"  {line}\n" for line in list__line)
-      if is__refusal(list__line):
-        buffer.insert_with_tags_by_name(buffer.get_end_iter() ,text ,"refused")
-      else:
-        buffer.insert(buffer.get_end_iter() ,text)
+      report__insert(self.text.get_buffer() ,what ,list__line)
       GLib.idle_add(lambda: self.text.scroll_to_mark(self.mark__end ,0.0 ,True ,0.0 ,1.0) and False)
 
     def report(self ,what ,list__line):
@@ -1121,9 +1144,9 @@ def build_window_class(Gtk ,GLib):
         try:
           list__line = composer.list__done(work()) or ["done"]
         except composer.RequestError as error:
-          # what a delete did before it was stopped is reported beside why
+          # what a delete did before it was stopped, and a transfer's warnings, are reported beside why
           list__line = refusal__lines(error) + [line for line in composer.list__done(error.output or "")
-                                                if line.startswith("deleted")]
+                                                if line.startswith("deleted") or is__warning(line)]
         except Exception as error:
           list__line = ([f"not done: the window failed: {type(error).__name__}: {error}"]
                         + traceback.format_exc().rstrip().splitlines())
@@ -1307,7 +1330,7 @@ def build_window_class(Gtk ,GLib):
       self.aware__line_timer = None
       self.request__text = None
       self.request__buffer = Gtk.TextBuffer()
-      self.request__buffer.create_tag("refused" ,foreground="#e05252")
+      tag__make(self.request__buffer)
       self.request__end = self.request__buffer.create_mark("end" ,self.request__buffer.get_end_iter() ,False)
       self.list__light__name = []
 
@@ -1438,12 +1461,7 @@ def build_window_class(Gtk ,GLib):
       self.status__label.set_tooltip_text("\n".join([what] + list__line))
 
     def log__append(self ,stamp ,what ,list__line):
-      buffer = self.request__buffer
-      text = f"{stamp}  {what}\n" + "".join(f"  {line}\n" for line in list__line)
-      if is__refusal(list__line):
-        buffer.insert_with_tags_by_name(buffer.get_end_iter() ,text ,"refused")
-      else:
-        buffer.insert(buffer.get_end_iter() ,text)
+      report__insert(self.request__buffer ,f"{stamp}  {what}" ,list__line)
       if self.request__text is not None:
         view = self.request__text
         GLib.idle_add(lambda: view.scroll_to_mark(self.request__end ,0.0 ,True ,0.0 ,1.0) and False)

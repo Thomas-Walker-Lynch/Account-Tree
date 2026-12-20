@@ -124,6 +124,10 @@ class LogInterpreter(Common.Log):
     self.list__error.append(f"{subject}: {reason}")
     self._log("error" ,f"{subject}: {reason}")
 
+  def warning(self ,subject ,reason):
+    self.count_of__warning += 1
+    self._log("warning" ,f"{subject}: {reason}")
+
   def failure(self ,what):
     "a RequestError saying what stopped, from the errors logged"
     return RequestError(f"{what}: " + ("; ".join(self.list__error) or "it stopped"))

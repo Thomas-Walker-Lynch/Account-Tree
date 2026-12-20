@@ -80,6 +80,16 @@ MAP__REFUSAL_TEXT = {
 }
 
 
+# how the server's sanity checks' warnings are shown, when it gives no detail;
+# a warning names an entry the transfer carried as it is, for a person to repair
+MAP__WARNING_TEXT = {
+  "time_future": "its time is in the future"
+  ,"time_early": "its time is before 1980"
+  ,"name_encoding": "its name is not UTF-8"
+  ,"name_control": "its name holds a control character"
+}
+
+
 class TransferError(Exception):
   """A transfer, a deletion or a listing cannot be carried out."""
 
@@ -246,19 +256,39 @@ def report__each(list__item ,write ,write__rest):
   if len(list__item) > REPORT__EACH_MAX:
     write__rest(len(list__item) - REPORT__EACH_MAX)
 
+def path__placed(path ,list__placed):
+  """Where a source path of the group landed: below the destination of the
+  placement whose source it is or is below; None when no placement holds it."""
+  for p in list__placed:
+    source = p["source"]
+    if path == source: return p["destination"]
+    if path.startswith(source + "/"): return p["destination"] + path[len(source):]
+  return None
+
 def result__report(reply ,source ,target ,operation ,id ,log):
   """
   Report the server's reply to a transfer through log: what was placed, from
   where to where; the items dropped, as being below another item; what a
   merge left at the source; the links reported; the bits cleared; or, when
-  refused, each refusal. Of each kind, at most REPORT__EACH_MAX are named,
-  and a line counts the rest. Returns whether the transfer was done.
+  refused, each refusal. Whatever the outcome, the sanity checks' warnings
+  follow, each naming an entry whose time or name looks damaged: where it
+  landed when the transfer was done, where it is when not. Of each kind, at
+  most REPORT__EACH_MAX are named, and a line counts the rest. Returns
+  whether the transfer was done.
   """
   def at_source(path): return f"{source.pw_name}:{path or '.'}"
   def at_target(path): return f"{target.pw_name}:{path or '.'}"
   def rest(tag ,what):
     return lambda count: log.line(tag ,f"and {count} more" ,what)
   outcome = reply.get("status")
+  def warning__report():
+    list__placed = reply.get("placed" ,[]) if outcome == "done" else []
+    def warning(w):
+      landed = path__placed(w["entry"] ,list__placed)
+      where = at_target(landed) if landed is not None else at_source(w["entry"])
+      log.warning(where ,w.get("detail") or MAP__WARNING_TEXT.get(w["reason"] ,w["reason"]))
+    report__each(reply.get("warning" ,[]) ,warning
+                 ,lambda count: log.warning(f"and {count} more" ,"warnings, not each named"))
   if outcome == "done":
     report__each(reply.get("placed" ,[])
                  ,lambda p: log.line("replaced" if p.get("replaced") else "placed" ,at_target(p["destination"])
@@ -277,6 +307,7 @@ def result__report(reply ,source ,target ,operation ,id ,log):
     report__each(reply.get("bit" ,[])
                  ,lambda bit: log.line("cleared" ,at_target(bit["path"]) ,f"the {bit['bit']} bit")
                  ,rest("cleared" ,"bits cleared, not each named"))
+    warning__report()
     log.line("done" ,f"the {operation}" ,f"transfer {id}")
     return True
   if outcome == "refused":
@@ -288,9 +319,11 @@ def result__report(reply ,source ,target ,operation ,id ,log):
       log.error(r["reason"] ,f"{r['entry'] or '.'}: {reason}{detail}")
     report__each(reply.get("refusal" ,[]) ,refusal
                  ,lambda count: log.error("more" ,f"{count} more refusals, not each named"))
+    warning__report()
     log.line("placed nothing" ,f"the {operation}" ,"refused; both accounts are as they were")
     return False
   if outcome == "cancelled":
+    warning__report()
     log.line("placed nothing" ,f"the {operation}" ,"cancelled, and undone")
     return False
   log.error(f"the {operation}" ,f"{reply.get('error')}: {reply.get('message')}")

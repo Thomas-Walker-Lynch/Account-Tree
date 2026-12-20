@@ -70,6 +70,7 @@ class Log:
     self.preview = preview
     self.count = {}
     self.count_of__error = 0
+    self.count_of__warning = 0
 
   def line(self ,tag ,subject ,reason=None):
     self.count[tag] = self.count.get(tag ,0) + 1
@@ -84,11 +85,18 @@ class Log:
     self.count_of__error += 1
     print(f"  {'error':<{self.TAG_WIDTH}}{subject}  ({reason})")
 
+  def warning(self ,subject ,reason):
+    "something done, or to be done, that a person is to look at: it does not stop the work"
+    self.count_of__warning += 1
+    print(f"  {'warning':<{self.TAG_WIDTH}}{subject}  ({reason})")
+
   def summary(self):
     print("summary:")
     for tag ,n in sorted(self.count.items()):
       if self.preview: tag = self.PREVIEW_TAG.get(tag ,tag)
       print(f"  {n:>4}  {tag}")
+    if self.count_of__warning:
+      print(f"  {self.count_of__warning:>4}  warnings")
     if self.count_of__error:
       print(f"  {self.count_of__error:>4}  errors")
     if self.preview:

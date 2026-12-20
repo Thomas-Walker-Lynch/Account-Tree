@@ -14,7 +14,8 @@ test it on real mounts.
                     which is the root of its Eanpi mount; outside it refused
   id__new           a transfer id the server accepts
   result__report    the server's reply reported: placed, links, bits,
-                    refusals, and whether it was done
+                    refusals, the sanity checks' warnings, and whether it
+                    was done
   transfer          the request it makes of the server, and a refusal passed
                     back as not done
   file_name__problem, item__rename, directory__make, listing__read
@@ -41,10 +42,13 @@ class LogKept:
   def __init__(self):
     self.list__line = []
     self.list__error = []
+    self.list__warning = []
   def line(self ,tag ,subject ,reason=None):
     self.list__line.append((tag ,subject ,reason))
   def error(self ,subject ,reason):
     self.list__error.append((subject ,reason))
+  def warning(self ,subject ,reason):
+    self.list__warning.append((subject ,reason))
 
 def is__refused(function ,*argument):
   try:
@@ -115,6 +119,54 @@ def test_result__report_many_0(io):
     ,len(log__refused.list__error) == Transfer.REPORT__EACH_MAX + 1
     ,log__refused.list__error[-1] == ("more" ,"30 more refusals, not each named")
     ,[tag for tag ,_ ,_ in log__refused.list__line] == ["placed nothing"]
+  ])
+
+def test_result__report_warning_0(io):
+  """
+  The sanity checks' warnings: in a transfer done, each names where its
+  entry landed, an item's own path or one below it; in one refused, where it
+  is; a warning with no detail is shown by its reason; past
+  REPORT__EACH_MAX, a line counts the rest; done or not as before.
+  """
+  log = LogKept()
+  reply = {"status": "done"
+           ,"placed": [{"source": "Shihju_phone_archive" ,"destination": "workspace/Shihju/Shihju_phone_archive" ,"replaced": False}
+                       ,{"source": "odd" ,"destination": "workspace/Shihju/odd" ,"replaced": False}]
+           ,"dropped": [] ,"skipped": [] ,"link": [] ,"bit": [] ,"refusal": []
+           ,"warning": [{"reason": "time_future" ,"entry": "Shihju_phone_archive/內部儲存空間"
+                         ,"detail": "modified UTC 4453832-09-30 19:21:40, in the future"}
+                        ,{"reason": "name_encoding" ,"entry": "odd" ,"detail": ""}
+                        ,{"reason": "made_up" ,"entry": "Shihju_phone_archive_2" ,"detail": ""}]}
+  is__done = Transfer.result__report(reply ,Entry("alice" ,"/home/alice") ,ENTRY ,"move" ,"id-4" ,log)
+  log__refused = LogKept()
+  refused = {"status": "refused" ,"refusal": [{"reason": "special_file" ,"entry": "s" ,"detail": "socket"}]
+             ,"warning": [{"reason": "time_early" ,"entry": f"w{i}" ,"detail": "modified UTC 1970-01-01 00:00:00, before 1980"}
+                          for i in range(25)]}
+  is__done__refused = Transfer.result__report(refused ,Entry("alice" ,"/home/alice") ,ENTRY ,"move" ,"id-5" ,log__refused)
+  return Quantifier.all([
+    is__done is True
+    ,log.list__warning == [
+      ("alice·Internet:workspace/Shihju/Shihju_phone_archive/內部儲存空間" ,"modified UTC 4453832-09-30 19:21:40, in the future")
+      ,("alice·Internet:workspace/Shihju/odd" ,"its name is not UTF-8")
+      # not below any placement: named where it was, by the reason as the server gave it
+      ,("alice:Shihju_phone_archive_2" ,"made_up")
+    ]
+    ,log.list__line[-1][0] == "done"
+    ,is__done__refused is False
+    ,log__refused.list__warning[0] == ("alice:w0" ,"modified UTC 1970-01-01 00:00:00, before 1980")
+    ,len(log__refused.list__warning) == Transfer.REPORT__EACH_MAX + 1
+    ,log__refused.list__warning[-1] == ("and 5 more" ,"warnings, not each named")
+    ,[tag for tag ,_ ,_ in log__refused.list__line] == ["placed nothing"]
+  ])
+
+def test_path__placed_0(io):
+  "Where a source path landed: an item, a path below it, and a name that only begins like an item."
+  list__placed = [{"source": "a" ,"destination": "to/a"} ,{"source": "b/c" ,"destination": "to/c"}]
+  return Quantifier.all([
+    Transfer.path__placed("a" ,list__placed) == "to/a"
+    ,Transfer.path__placed("a/x/y" ,list__placed) == "to/a/x/y"
+    ,Transfer.path__placed("b/c/d" ,list__placed) == "to/c/d"
+    ,Transfer.path__placed("ab" ,list__placed) is None
   ])
 
 def test_file_name__problem_0(io):

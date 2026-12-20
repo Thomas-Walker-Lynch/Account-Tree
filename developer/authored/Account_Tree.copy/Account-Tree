@@ -413,10 +413,19 @@ def is__delete_confirmed(name ,list__path ,rest):
     return False
   return True
 
+# a warning's colour on a terminal: yellow, by the ANSI escape
+ANSI__YELLOW ,ANSI__RESET = "\033[33m" ,"\033[0m"
+
+def line__shown(line ,stream):
+  """A line as written to stream: a warning, such as a transfer's sanity check
+  gives, in yellow when stream is a terminal; any other line as it is."""
+  is__warning = line.lstrip().removeprefix("interpreter: ").startswith("warning")
+  return f"{ANSI__YELLOW}{line}{ANSI__RESET}" if is__warning and stream.isatty() else line
+
 def report(output):
   import Request·Composer as composer
   for line in composer.list__done(output):
-    print(f"  {line}")
+    print(line__shown(f"  {line}" ,sys.stdout))
 
 def command__account(rest):
   import Request·Composer as composer
@@ -494,7 +503,8 @@ def command__share(rest):
 
 def request_error(error):
   if error.output:
-    print(error.output.rstrip() ,file=sys.stderr)
+    for line in error.output.rstrip().splitlines():
+      print(line__shown(line ,sys.stderr) ,file=sys.stderr)
   print(f"Error: {error}" ,file=sys.stderr)
   return 1
 
