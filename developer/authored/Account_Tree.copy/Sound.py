@@ -4,50 +4,47 @@ Sound - the sound of an account tree: its buses, and the switches and
 permits that connect accounts and devices to them. See
 document/design_audio.html.
 
-The login account at the top of a tree is its hub. A bus is a summing node
-in the hub, named by its number, with a gather end and a broadcast end. An
-account is connected as a whole: every program of it plays into its
-gasket's gather node and hears its gasket's broadcast node, and the hub
-links those, through the account's two FIFOs, to the bus ends the account
-has in force. The hub's devices are rows of the login account's matrices,
-a sink on broadcast ends and a source on gather ends. What reaches a bus
-is decided by:
+The login account at the top of a tree is its hub, and owns the tree's
+sound: it alone opens the Sound window and changes the sound records, every
+account of the tree is a row of its one patch panel, and no other account
+has a Sound window. A bus is a summing node in the hub, named by its
+number, with a gather end and a broadcast end. An account is connected as
+a whole: every program of it plays into its gasket's gather node and hears
+its gasket's broadcast node, and the hub links those, through the
+account's two FIFOs, to the bus ends the account has in force. The hub's
+devices are rows of the patch panel, a sink on broadcast ends and a source
+on gather ends. What reaches a bus is decided by:
 
   grant           a login account's grant of sound, which the system
                   issues and revokes, recorded in the system database's
                   resource_grant
-  grant switch    the left column of each matrix, a switch for each row
-                  and each end, the producers' matrix for gather ends and
-                  the consumers' for broadcast ends, independent of each
-                  other: a child account's set by its parent or an account
-                  above it, the devices' by the login account. The grant for
-                  an end arrives at the login account from the system, as
-                  though root were its parent, and at a child when its
-                  switch for that end is on and its parent carries the grant
-                  for that end
-  master switch   an account's switch for its whole panel, one for each
-                  end: the boxes beside its Sound panel's title. Off, the
-                  grant for that end stops at the account: its own programs
-                  and every account below it are silent on that end. An
-                  account carries the grant for an end when it arrives and
-                  its master switch for that end is on
-  self switch     an account's switch for its own programs, one for each
-                  end: the grant cells of its own row in its own window. Off,
-                  its own programs alone are silent on that end; its
-                  children are not touched. An account's own programs have
-                  the grant for an end, its row is active, when it carries
-                  the grant for that end and its self switch is on. The
-                  master and self switches are on until turned off, by the
-                  account itself or one above it
-  permit          an account's permit for one bus end, as 1.gather, issued
-                  and revoked by an account above it, and by the login
-                  account for itself; in force when held and its row active
+  heading         the login account's switch for each end over the
+                  system's grant: the box before each matrix's title. The
+                  tree has sound on an end when the heading is on and the
+                  system's grant is held; master.<end>, on until turned off
+  grant box       the left column of each matrix, a box for each row and
+                  each end, set by the login account: a child account's,
+                  its grant switch; the login account's own, its self.<end>
+                  switch, on until turned off; a device's, its row's switch,
+                  which can be on while the device is not on this system. A
+                  row is active on an end when its box is on, and the
+                  tree has sound on that end, and, for a device, the device
+                  is here. A box does not depend on the boxes of the
+                  accounts above it
+  permit          an account's connection to one bus end, as 1.gather,
+                  issued and revoked by the login account; in force when
+                  held, its row active, and the bus not disabled
 
 Grant and permit are nouns only: a grant or a permit is issued, held and
 revoked, never "granted" or "permitted", so neither word is ever a verb.
-  mark            how a switch or a permit shows: blank, off or not held;
-                  gray, on or held, and its row not active; full, on or
-                  held, and its row active
+  mark            how a box or a permit shows: blank, off or not held;
+                  gray, a dash, on or held, and its row not active; full,
+                  on or held, and its row active
+
+Until version 7 of the records a grant passed down the tree, through each
+account's grant switch and its parent's master switch, and every account
+had a Sound window of its own; tree__upgrade gives each account the box
+that keeps it sounding as it did.
 
 Each account of a tree configured for sound, other than the login account,
 has two FIFOs to the hub, whatever its switches and permits:
@@ -71,7 +68,8 @@ and return False when they stop, having logged why:
   grant__issue       issue a login account a grant of sound, or revoke it
   permit__issue      issue an account a permit, or revoke it; the permit
                      grant is its grant switch
-  own__set           turn an account's master or self switch on or off
+  own__set           turn the login account's heading, master.<end>, or its
+                     own box, self.<end>, on or off
   device__issue      put a device on a bus end, or take it off; the permit
                      grant is the device's grant switch
   bus__link          link a bus's broadcast end to another bus's gather end,
@@ -85,7 +83,9 @@ and return False when they stop, having logged why:
 Access functions return what they find:
 
   sound__of          what the window and the commands show of an account,
-                     sound__show, asked by an account at or above it
+                     sound__show, asked by an account at or above it; reading
+                     is open to the accounts of the tree, changing to the
+                     login account alone
   route__of          what an account's router needs, route__show
   list__grant        the grants the system has issued
 """
@@ -93,6 +93,7 @@ Access functions return what they find:
 import json ,os ,pwd ,re ,sqlite3 ,stat ,subprocess ,time
 from pathlib import Path
 
+import Collation
 import Database
 import Notice
 import StoragePlug
@@ -107,8 +108,8 @@ LIST__END = (END__GATHER ,END__BROADCAST)
 FIFO__NAME = {END__GATHER: "gather" ,END__BROADCAST: "broadcast"}   # an account's two FIFOs, by end
 LIST__DEVICE = ("@output" ,"@input")     # the chosen output and input of versions 2 to 5
 DEVICE__KIND_END = {"sink": "broadcast" ,"source": "gather"}     # a device row's end, by its kind
-GRANT = "grant"     # as a permit, grant.<end>: the grant switch for an end
-MASTER ,SELF = "master" ,"self"     # an account's own switches, master.<end> and self.<end>
+GRANT = "grant"     # as a permit, grant.<end>: an account's grant box for an end
+MASTER ,SELF = "master" ,"self"     # the login account's heading, master.<end>, and its own box, self.<end>
 LIST__OWN = (MASTER ,SELF)
 MARK__BLANK ,MARK__GRAY ,MARK__FULL = "blank" ,"gray" ,"full"
 MARK__NONE = "none"     # a cell that cannot be set, as a sink's on a gather end
@@ -131,7 +132,7 @@ LIST__BUS__DEFAULT = (1 ,2)
 # @input gives the microphone to a gather end
 DEVICE__END = {"@output": "broadcast" ,"@input": "gather"}
 # a tree's sound records are in this version; see sound_tree_version
-TREE_VERSION = 6
+TREE_VERSION = 7
 
 # the permits configure issues the login account, so a new tree plays
 LIST__PERMIT__LOGIN__DEFAULT = ("1.gather" ,"2.broadcast")
@@ -218,6 +219,18 @@ def list__tree(storage_db ,login):
 def list__child(storage_db ,account):
   return rows(storage_db ,"SELECT * FROM account WHERE parent__database_uid = ? AND state != 'deallocated' ORDER BY name"
               ,(account["database_uid"],))
+
+def list__below(storage_db ,account):
+  """
+  Every account below account that is not deallocated, depth first: each
+  child, in library order, followed by the accounts below it, so an
+  account's progeny follow it, as the files window lists them.
+  """
+  result = []
+  for child in sorted(list__child(storage_db ,account) ,key=lambda a: Collation.library_order(a["name"])):
+    result.append(child)
+    result += list__below(storage_db ,child)
+  return result
 
 def has__grant(system_db ,login_name):
   "whether the login account login_name holds a grant of sound from the system"
@@ -361,9 +374,9 @@ def permit__parse(text):
 
 def own__parse(text):
   """
-  (kind ,end) of an own switch, written master.<end> or self.<end>: the
-  master switch of an account's panel for that end, or the switch of its own
-  programs, its own row's grant cell. Raises ValueError.
+  (kind ,end) of one of the login account's own switches, written
+  master.<end> or self.<end>: its heading for that end, over the system's
+  grant, or its own row's grant box. Raises ValueError.
   """
   kind ,dot ,end = text.partition(".")
   if dot and kind in LIST__OWN and end in LIST__END:
@@ -371,55 +384,37 @@ def own__parse(text):
   raise ValueError(f"the switch {text!r} is neither master.<end> nor self.<end>, the end gather or broadcast")
 
 def has__switch(storage_db ,account ,end):
-  "whether account's grant switch for the end is on, as its parent set it"
+  "whether a child account's grant box for the end is on, as the login account set it"
   return row(storage_db ,"SELECT 1 FROM sound_grant_switch_end WHERE database_uid = ? AND bus_end = ?"
              ,(account["database_uid"] ,end)) is not None
 
 def is__own_on(storage_db ,account ,kind ,end):
-  "whether account's own switch of the kind, master or self, is on for the end: it is, until turned off"
+  "whether the login account's own switch of the kind, master or self, is on for the end: it is, until turned off"
   return row(storage_db ,f"SELECT 1 FROM sound_{kind}_off WHERE database_uid = ? AND bus_end = ?"
              ,(account["database_uid"] ,end)) is None
 
+def has__box(storage_db ,account ,end):
+  "whether account's grant box for the end is on: the login account's, its self switch; another's, its grant switch"
+  if is__login(account):
+    return is__own_on(storage_db ,account ,SELF ,end)
+  return has__switch(storage_db ,account ,end)
+
 def holds__permit(storage_db ,account ,permit):
-  "whether account holds the permit, in force or not; for grant.<end>, whether that switch is on"
+  "whether account holds the permit, in force or not; for grant.<end>, whether its grant box is on"
   kind ,number ,end = permit__parse(permit)
   if kind == "grant":
-    return end is not None and has__switch(storage_db ,account ,end)
+    return end is not None and has__box(storage_db ,account ,end)
   return row(storage_db ,"SELECT 1 FROM sound_permit_bus_end WHERE database_uid = ? AND bus__number = ? AND bus_end = ?"
              ,(account["database_uid"] ,number ,end)) is not None
 
-def is__reached(system_db ,storage_db ,account ,login_name ,end):
-  """
-  Whether the grant for the end arrives at account from above, whatever its
-  own switches: for the login account, the system's grant, as though from
-  root; for another, its switch for the end on, set by its parent, and the
-  grant carried by its parent.
-  """
-  if is__login(account):
-    return has__grant(system_db ,login_name)
-  if not has__switch(storage_db ,account ,end):
-    return False
-  parent = parent__of(storage_db ,account)
-  return parent is not None and is__carried(system_db ,storage_db ,parent ,login_name ,end)
-
-def is__carried(system_db ,storage_db ,account ,login_name ,end):
-  "whether account passes the grant for the end on to its children: it arrives, and its master switch is on"
-  each = account
-  for _ in range(DEPTH_MAX):
-    if not is__own_on(storage_db ,each ,MASTER ,end):
-      return False
-    if is__login(each):
-      return has__grant(system_db ,login_name)
-    if not has__switch(storage_db ,each ,end):
-      return False
-    each = parent__of(storage_db ,each)
-    if each is None:
-      return False
-  return False
+def is__heading_on(system_db ,storage_db ,login ,login_name ,end):
+  "whether login's tree has sound on the end: its heading for the end on, and the system's grant held"
+  return is__own_on(storage_db ,login ,MASTER ,end) and has__grant(system_db ,login_name)
 
 def is__active(system_db ,storage_db ,account ,login_name ,end):
-  "whether account's own programs have the grant for the end: carried, and its self switch on"
-  return is__own_on(storage_db ,account ,SELF ,end) and is__carried(system_db ,storage_db ,account ,login_name ,end)
+  "whether account's own programs have the grant for the end: its grant box on, and the tree having sound on the end"
+  return (has__box(storage_db ,account ,end)
+          and is__heading_on(system_db ,storage_db ,login__of(storage_db ,account) ,login_name ,end))
 
 def is__in_force(system_db ,storage_db ,account ,permit ,login_name):
   """
@@ -432,52 +427,70 @@ def is__in_force(system_db ,storage_db ,account ,permit ,login_name):
 
 def mark__of(system_db ,storage_db ,account ,permit ,login_name):
   """
-  The mark of account's cell in its parent's window: for grant.<end>, its
-  switch, full when on and the parent carrying the grant; for a bus end,
-  the permit, full when held and in force.
+  The mark of one of account's cells: for grant.<end>, its grant box, full
+  when on and the tree having sound on the end; for a bus end, the permit,
+  full when held and in force.
   """
-  kind ,_ ,end = permit__parse(permit)
+  _ ,_ ,end = permit__parse(permit)
   if not holds__permit(storage_db ,account ,permit):
     return MARK__BLANK
-  if kind == "grant":
-    return MARK__FULL if is__reached(system_db ,storage_db ,account ,login_name ,end) else MARK__GRAY
   return MARK__FULL if is__active(system_db ,storage_db ,account ,login_name ,end) else MARK__GRAY
 
-def mark__own(system_db ,storage_db ,account ,login_name ,end):
-  "the mark of the grant cell of account's own row in its own window, its self switch for the end"
+def is__active_v6(storage_db ,account ,end):
+  """
+  Whether account's own programs had the grant for the end by the rules of
+  version 6, the system's grant left aside: its self switch on, and from it
+  up to the login account, each account's master switch on and each but the
+  login account's grant switch on. Read by tree__upgrade alone.
+  """
   if not is__own_on(storage_db ,account ,SELF ,end):
-    return MARK__BLANK
-  return MARK__FULL if is__carried(system_db ,storage_db ,account ,login_name ,end) else MARK__GRAY
+    return False
+  each = account
+  for _ in range(DEPTH_MAX):
+    if not is__own_on(storage_db ,each ,MASTER ,end):
+      return False
+    if is__login(each):
+      return True
+    if not has__switch(storage_db ,each ,end):
+      return False
+    each = parent__of(storage_db ,each)
+    if each is None:
+      return False
+  return False
+
+def is__owner__problem(storage_db ,asking ,account):
+  """
+  The problems with asking changing the sound records of account's tree:
+  the login account of the tree owns them, and changes them alone.
+  """
+  login = login__of(storage_db ,account)
+  if login is None:
+    return [f"{account['name']} is in no tree whose login account is on its storage"]
+  if asking["database_uid"] != login["database_uid"]:
+    return [f"the sound of the tree is set by its login account, {login['name']}, alone; {asking['name']} is not it"]
+  return []
 
 def permit_issue__problem(storage_db ,asking ,account ,permit):
   """
   The problems, as messages, with asking issuing account a permit, or
-  revoking it, the permit grant being its grant switch. An account's permits
-  and switch are set by an account above it; the login account's permits by
-  itself too, as the top of the tree, and its grant by the system.
+  revoking it, the permit grant being its grant box. Every account's boxes
+  and permits are set by the login account of its tree; the login account's
+  own box is its self switch, and the system's grant the administrator's.
   """
   try:
     kind ,number ,end = permit__parse(permit)
   except ValueError as error:
     return [str(error)]
+  list__problem = is__owner__problem(storage_db ,asking ,account)
+  if list__problem:
+    return list__problem
   login = login__of(storage_db ,account)
-  if login is None:
-    return [f"{account['name']} is in no tree whose login account is on its storage"]
-  login__asking = login__of(storage_db ,asking)
-  if login__asking is None or login__asking["database_uid"] != login["database_uid"]:
-    return [f"{account['name']} is not in the tree of {asking['name']}"]
-  list__problem = []
   if kind == "grant" and end is None:
-    list__problem.append("an account's grant switch is for one end: grant.gather or grant.broadcast")
+    list__problem.append("an account's grant box is for one end: grant.gather or grant.broadcast")
   elif is__login(account) and kind == "grant":
-    list__problem.append(f"the login account's grant is the system's: the administrator issues it,"
-                         f" Account-Tree_admin sound grant issue <login account>; its own row's grant cell"
-                         f" is its self switch, set with sound_own_off")
-  elif account["database_uid"] == asking["database_uid"]:
-    if not is__login(asking):
-      list__problem.append("an account's own switch and permits are set by an account above it")
-  elif not is__below(storage_db ,account ,asking):
-    list__problem.append(f"{account['name']} is not below {asking['name']}")
+    list__problem.append(f"the login account's own grant box is its self switch, set with sound on|off"
+                         f" {account['name']} self; the system's grant the administrator issues, with"
+                         f" Account-Tree_admin sound grant issue {account['name']}")
   if kind == "bus" and bus__find(list__bus(storage_db ,login) ,str(number)) is None:
     list__problem.append(f"the tree has no bus {number}")
   return list__problem
@@ -559,7 +572,7 @@ def device_row__is_active(system_db ,storage_db ,login ,device ,login_name ,set_
   on, and the login account carrying the grant for the device's end.
   """
   return (device["node_name"] in set__present_ and device_row__is_on(storage_db ,login ,device["node_name"])
-          and is__carried(system_db ,storage_db ,login ,login_name ,DEVICE__KIND_END[device["kind"]]))
+          and is__heading_on(system_db ,storage_db ,login ,login_name ,DEVICE__KIND_END[device["kind"]]))
 
 def device_row__mark(system_db ,storage_db ,login ,device ,permit ,login_name ,set__present_):
   "the mark of a device's cell; a column of the other end is none"
@@ -582,13 +595,21 @@ def device_text__problem(text ,what):
   return None
 
 def own_set__problem(storage_db ,asking ,account ,switch):
-  "the problems with asking turning one of account's own switches on or off: it is asking, or below it"
+  """
+  The problems with asking turning one of account's own switches on or off:
+  the switches are the login account's, its heading and its own box, and it
+  sets them itself. Another account's box is its grant switch, a permit.
+  """
   try:
     own__parse(switch)
   except ValueError as error:
     return [str(error)]
-  if account["database_uid"] != asking["database_uid"] and not is__below(storage_db ,account ,asking):
-    return [f"{account['name']} is neither {asking['name']} nor below it"]
+  list__problem = is__owner__problem(storage_db ,asking ,account)
+  if list__problem:
+    return list__problem
+  if not is__login(account):
+    return [f"{account['name']} has no switch of its own: its grant box is set with"
+            f" sound permit issue|revoke {account['name']} grant"]
   return []
 
 # ---- links between buses
@@ -631,8 +652,9 @@ def bus_link__problem(storage_db ,asking ,number__from ,number__to):
 def device_issue__problem(storage_db ,asking ,node_name ,permit ,is__issue=None):
   """
   The problems with asking setting a device row's switch, or putting the
-  device on a bus end or taking it off. Its switch is not turned on while
-  the device is not on this system.
+  device on a bus end or taking it off. Its switch can be turned on while
+  the device is not on this system: the row is then not active, its grant
+  cell a dash, and it becomes active, green, once the device is here.
   """
   if not is__login(asking):
     return ["the devices belong to the login account, and only it sets them"]
@@ -647,8 +669,6 @@ def device_issue__problem(storage_db ,asking ,node_name ,permit ,is__issue=None)
   if end is not None and end != device_end:
     return [f"{device['description']} is a {device['kind']}, on {device_end} ends"]
   if kind == "grant":
-    if is__issue and node_name not in set__present(storage_db ,asking):
-      return [f"{device['description']} is not on this system, so it cannot be granted sound"]
     return []
   if bus__find(list__bus(storage_db ,asking) ,str(number)) is None:
     return [f"the tree has no bus {number}"]
@@ -749,21 +769,20 @@ def sound__show(system_db ,storage_db ,account):
                             for p in list__permit_]}
   list__link_ = list__bus_link(storage_db ,login)
   set__cycle_ = set__cycle(list__link_)
-  # every window has the same form: the window account's row, the devices,
-  # the children; the devices and the links between buses are the hub's,
-  # and set only in the login account's window
-  own = row__account(account)
-  # the window account's own grant cells are its self switches, for its own
-  # programs: off, blank; on and the grant carried, full; on and not, gray
-  map__own = {f"{GRANT}.{end}": mark__own(system_db ,storage_db ,account ,login_name ,end) for end in LIST__END}
-  own["list__mark"] = [{"permit": m["permit"] ,"mark": map__own.get(m["permit"] ,m["mark"])} for m in own["list__mark"]]
-  list__row = [own] + [row__device(d) for d in list__device]
-  list__row += [row__account(a) for a in list__child(storage_db ,account)]
+  # the rows: account's own, the devices, then every account below it, depth
+  # first; asked for the login account, as the Sound window is, the whole
+  # tree. The login account's own grant cells are its self switches, the
+  # others' their grant switches, each as mark__of gives it
+  list__row = [row__account(account)] + [row__device(d) for d in list__device]
+  list__row += [row__account(a) for a in list__below(storage_db ,account)]
   return {
     "login": login_name
     ,"has__grant": has__grant(system_db ,login_name)
-    ,"list__master": [{"end": end ,"is__reached": is__reached(system_db ,storage_db ,account ,login_name ,end)
-                       ,"is__on": is__own_on(storage_db ,account ,MASTER ,end)} for end in LIST__END]
+    # the tree's heading for each end, whichever account is asked for: the
+    # login account's switch over the system's grant; is__reached, whether the
+    # system's grant is held
+    ,"list__master": [{"end": end ,"is__reached": has__grant(system_db ,login_name)
+                       ,"is__on": is__own_on(storage_db ,login ,MASTER ,end)} for end in LIST__END]
     ,"is__configured": is__configured(storage_db ,login)
     ,"list__bus": [{**bus
                     ,"list__gather": holder(f"{bus['number']}.gather")
@@ -838,7 +857,7 @@ def route__show(system_db ,storage_db ,account):
       for device in list__device_row(storage_db ,login):
         end = DEVICE__KIND_END[device["kind"]]
         if not device_row__is_on(storage_db ,login ,device["node_name"]): continue
-        if not is__carried(system_db ,storage_db ,login ,login_name ,end): continue
+        if not is__heading_on(system_db ,storage_db ,login ,login_name ,end): continue
         for r in rows(storage_db ,"SELECT bus__number FROM sound_device_row_bus_end WHERE login__database_uid = ?"
                       " AND node_name = ? AND bus_end = ? ORDER BY bus__number" ,(login["database_uid"] ,device["node_name"] ,end)):
           if bus__find(list__bus_ ,str(r["bus__number"])) is not None:
@@ -864,7 +883,7 @@ def route__show(system_db ,storage_db ,account):
       for device in list__device_row(storage_db ,login):
         volume = device_row__volume(storage_db ,login ,device["node_name"])
         is__granted = (device_row__is_on(storage_db ,login ,device["node_name"])
-                       and is__carried(system_db ,storage_db ,login ,login_name ,DEVICE__KIND_END[device["kind"]]))
+                       and is__heading_on(system_db ,storage_db ,login ,login_name ,DEVICE__KIND_END[device["kind"]]))
         list__volume.append({"kind": "device" ,"name": device["node_name"] ,**volume
                              ,"is__mute": volume["is__mute"] or not is__granted
                              ,"mute__by": "grant" if not is__granted else ("row" if volume["is__mute"] else "")
@@ -1162,6 +1181,14 @@ def tree__upgrade(storage_db ,login ,log ,preview):
   5 to 6  the hub's real devices are rows: nothing changes here; the chosen
           output's and input's settings go to the default sink and source
           when the hub's router first reports its devices, device__report
+  6 to 7  the login account owns the tree's sound, and a box no longer
+          depends on the boxes above it: each account but the login account
+          gets its grant switch on for an end exactly when its own programs
+          had the grant for that end, by the rules of version 6, the
+          system's grant left aside; and its master and self switches, which
+          no longer exist for it, are dropped. So every account sounds as it
+          did. The login account's master and self switches are its heading
+          and its own box, and are kept as they are
   """
   if not is__configured(storage_db ,login) or tree__version(storage_db ,login) >= TREE_VERSION:
     return True
@@ -1178,6 +1205,8 @@ def tree__upgrade(storage_db ,login ,log ,preview):
       tree__upgrade_2(t ,storage_db ,login ,list__tree_ ,stamp)
     if version < 5:
       tree__upgrade_5(t ,storage_db ,list__tree_ ,stamp)
+    if version < 7:
+      tree__upgrade_7(t ,storage_db ,list__tree_ ,stamp)
     # 5 to 6 changes no record: the chosen output and input give their
     # settings to the hub's devices when its router first reports them
     if version < 2:
@@ -1226,6 +1255,26 @@ def tree__upgrade_5(t ,storage_db ,list__tree_ ,stamp):
       for end in LIST__END:
         t.execute(f"INSERT OR IGNORE INTO {table__new}(database_uid ,bus_end ,made) VALUES (? ,? ,?)"
                   ,(a["database_uid"] ,end ,stamp))
+
+def tree__upgrade_7(t ,storage_db ,list__tree_ ,stamp):
+  """
+  Within the transaction t, the change from version 6 to 7; see
+  tree__upgrade. What each account had is read before anything is written,
+  as each answer reads the switches of the accounts above it. The
+  transaction and storage_db share one connection, so a tree brought from
+  an earlier version in the same transaction is read as those steps left it.
+  """
+  list__state = [(a ,end ,is__active_v6(storage_db ,a ,end)) for a in list__tree_ if not is__login(a) for end in LIST__END]
+  for a ,end ,is__on in list__state:
+    if is__on:
+      t.execute("INSERT OR IGNORE INTO sound_grant_switch_end(database_uid ,bus_end ,made) VALUES (? ,? ,?)"
+                ,(a["database_uid"] ,end ,stamp))
+    else:
+      t.execute("DELETE FROM sound_grant_switch_end WHERE database_uid = ? AND bus_end = ?" ,(a["database_uid"] ,end))
+  for a in list__tree_:
+    if is__login(a): continue
+    for table in ("sound_master_off" ,"sound_self_off"):
+      t.execute(f"DELETE FROM {table} WHERE database_uid = ?" ,(a["database_uid"],))
 
 def grant__issue(login_name ,is__issue ,log ,preview):
   """
@@ -1288,7 +1337,7 @@ def permit__issue(asking ,name ,permit ,is__issue ,log ,preview):
       return False
     tree__upgrade(storage_db ,login ,log ,preview)
     kind ,number ,which = permit__parse(permit)
-    what = f"grant switch for {which} ends" if kind == "grant" else f"sound permit {permit}"
+    what = f"grant box for {which} ends" if kind == "grant" else f"sound permit {permit}"
     with storage_db.transaction(f"{'issue' if is__issue else 'revoke'} the {what} of {name}" ,preview) as t:
       if not is__configured(storage_db ,login):
         configure(t ,login)
@@ -1296,7 +1345,7 @@ def permit__issue(asking ,name ,permit ,is__issue ,log ,preview):
       is__now = holds__permit(storage_db ,account ,permit)
       if is__now == is__issue:
         if kind == "grant":
-          log.line("kept" ,f"{name} grant" ,"its switch on already" if is__issue else "its switch off")
+          log.line("kept" ,f"{name} grant" ,"its box on already" if is__issue else "its box off")
         else:
           log.line("kept" ,f"{name} {permit}" ,"held already" if is__issue else "not held")
       elif is__issue:
@@ -1306,25 +1355,23 @@ def permit__issue(asking ,name ,permit ,is__issue ,log ,preview):
         else:
           t.execute("INSERT INTO sound_permit_bus_end(database_uid ,bus__number ,bus_end ,made) VALUES (? ,? ,? ,?)"
                     ,(account["database_uid"] ,number ,which ,Database.now()))
-        log.line("issued" ,f"{name} {permit}" ,"its grant switch on" if kind == "grant" else None)
+        log.line("issued" ,f"{name} {permit}" ,"its grant box on" if kind == "grant" else None)
       else:
         if kind == "grant":
           t.execute("DELETE FROM sound_grant_switch_end WHERE database_uid = ? AND bus_end = ?" ,(account["database_uid"] ,which))
         else:
           t.execute("DELETE FROM sound_permit_bus_end WHERE database_uid = ? AND bus__number = ? AND bus_end = ?"
                     ,(account["database_uid"] ,number ,which))
-        log.line("revoked" ,f"{name} {permit}" ,"its grant switch off" if kind == "grant" else None)
+        log.line("revoked" ,f"{name} {permit}" ,"its grant box off" if kind == "grant" else None)
     return fifo__sync(system_db ,storage_db ,login ,log ,preview)
 
 def own__set(asking ,name ,switch ,is__on ,log ,preview):
   """
-  Turn one of name's own switches on, or with is__on False off, asked by the
-  system account asking, name or an account above it. The switch is
-  master.<end>, the master of name's panel for the end: off, the grant for
-  that end stops at name, and its own programs and every account below it
-  are silent on that end; or self.<end>, name's own row: off, its own
-  programs alone are. The records below are kept. Returns True when it was
-  done, or would be.
+  Turn one of the login account name's own switches on, or with is__on
+  False off, asked by name itself. The switch is master.<end>, the tree's
+  heading for the end: off, every row of the tree is silent on that end; or
+  self.<end>, name's own grant box: off, its own programs alone are. The
+  other records are kept. Returns True when it was done, or would be.
   """
   with StoragePlug.Lock():
     found = found__tree(name ,log)
@@ -1350,7 +1397,7 @@ def own__set(asking ,name ,switch ,is__on ,log ,preview):
     if is__on:
       effect = "on"
     elif kind == MASTER:
-      effect = f"off: on {end} ends, its own programs and every account below it are silent"
+      effect = f"off: on {end} ends, every row of the tree is silent"
     else:
       effect = f"off: on {end} ends, its own programs are silent"
     log.line("set" ,f"{name} {switch}" ,effect)
@@ -1694,10 +1741,8 @@ def volume__write(t ,table ,key__column ,key ,volume ,limit ,is__mute):
             f" VALUES ({' ,'.join('?' * len(key__column))} ,? ,? ,? ,?)" ,(*key ,volume ,limit ,1 if is__mute else 0 ,Database.now()))
 
 def account_volume__problem(storage_db ,asking ,account ,volume ,limit):
-  "the problems with asking setting account's volume: it is asking, or below it"
-  if account["database_uid"] != asking["database_uid"] and not is__below(storage_db ,account ,asking):
-    return [f"{account['name']} is neither {asking['name']} nor below it"]
-  return volume__problem(volume ,limit)
+  "the problems with asking setting account's volume: the login account of its tree sets it"
+  return is__owner__problem(storage_db ,asking ,account) + volume__problem(volume ,limit)
 
 def account__volume_set(asking ,name ,volume ,limit ,is__mute ,log ,preview ,is__weight=False):
   """

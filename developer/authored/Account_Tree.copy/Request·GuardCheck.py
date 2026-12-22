@@ -40,23 +40,23 @@ the definition in Request·Language.py. They are LIST__CHECK:
                                       sharing account
                  sound_show           the account is the asking account or
                                       below it, in a tree on its storage
-                 sound_permit_issue   an account's grant switch and permits
-                 sound_permit_revoke  are set by an account above it, and the
-                                      login account's permits by itself too;
-                                      its grant is the system's
-                 sound_own_on         the account is the asking account or
-                 sound_own_off        below it
+                 sound_permit_issue   the login account owns its tree's sound:
+                 sound_permit_revoke  it alone sets every account's grant box
+                                      and permits; the system's grant is the
+                                      administrator's
+                 sound_own_on         the login account's heading and own
+                 sound_own_off        box, set by itself
                  sound_device_issue   a device's row is set by the login
                  sound_device_revoke  account, a sink on broadcast ends and a
-                                      source on gather ends; its switch is
-                                      not turned on while the device is not
-                                      on this system
+                                      source on gather ends; its switch can
+                                      be on while the device is not on this
+                                      system, the row then not active
                  sound_device_delete  the login account deletes a device row
                                       of a device not on this system
                  sound_device_label_set  the login account names a device row
                  sound_device_report  the asking account is a login account
-                 sound_account_volume_set  the account is the asking account
-                 sound_account_weight_set  or below it
+                 sound_account_volume_set  the login account of the
+                 sound_account_weight_set  account's tree sets it
                  sound_device_volume_set   the login account sets a device's
                                       volume
                  sound_bus_add        the asking account is the tree's login

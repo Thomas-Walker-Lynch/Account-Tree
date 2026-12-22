@@ -49,20 +49,21 @@ who asked and what the account tree allows. A journal holds one request.
   sound_show(account_name ,>sound)
                        what the window shows of account_name's sound: its
                        tree's buses with the accounts and devices on each end,
-                       whether the grant reaches account_name, the marks of
-                       the rows of account_name, the devices and its child
-                       accounts, and the links between buses
+                       the tree's heading for each end, the marks of the rows
+                       of account_name, the devices and every account below
+                       it, and the links between buses
   sound_permit_issue(account_name ,permit)
   sound_permit_revoke(account_name ,permit)
                        issue account_name a permit, or revoke it: grant.<end>,
-                       its grant switch for an end, or a bus end, as 1.gather
-                       or 2.broadcast
+                       its grant box for an end, or a bus end, as 1.gather
+                       or 2.broadcast; the asking account is the login
+                       account of account_name's tree
   sound_own_on(account_name ,permit)
   sound_own_off(account_name ,permit)
-                       turn one of account_name's own switches on or off:
-                       master.<end>, for its whole panel, or self.<end>, for
-                       its own programs; account_name is the asking account
-                       or below it
+                       turn one of the login account's own switches on or off:
+                       master.<end>, the tree's heading for the end, or
+                       self.<end>, its own grant box; account_name is the
+                       asking account, a login account
   sound_device_issue(device ,permit)
   sound_device_revoke(device ,permit)
                        set a device row, by its node name, in the asking

@@ -19,7 +19,7 @@ person's account, which the gate learns from the kernel as its real uid.
   share_remove        ask to end shares
   sound_show          ask what the window shows of an account's sound
   sound_permit_issue  ask to issue a permit, or to revoke it
-  sound_own_set       ask to turn an account's master or self switch on or off
+  sound_own_set       ask to turn the login account's heading or own box on or off
   sound_bus_add       ask to add a bus, and the other bus requests
   sound_bus_remove    ask to delete a bus
   sound_route_show    ask what this account's router is to do

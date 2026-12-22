@@ -86,6 +86,18 @@ def list__child_account(parent: str) -> list[Account]:
       result.append(from_entry(entry))
   return result
 
+def list__account_below(parent: str) -> list[Account]:
+  """
+  Every account below parent, depth first: each child, in library order,
+  followed by the accounts below it.
+  """
+  import Collation
+  result = []
+  for child in sorted(list__child_account(parent) ,key=lambda c: Collation.library_order(c.name)):
+    result.append(child)
+    result += list__account_below(child.name)
+  return result
+
 def path__absolute(path: str ,name: str) -> str:
   "a path given for the account name: absolute as it is, or from the account's home; in normal form"
   found = account(name)

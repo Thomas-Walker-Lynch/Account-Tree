@@ -19,16 +19,17 @@ framed area in which every option is visible without menus. An option that
 has no implementation yet is shown greyed out. Pointing at any option shows
 what it does in a tooltip.
 
-  Child account  the child accounts, each with its window, its state, enter
-                 and deallocate, and making one: what an account does to
-                 another is done from above, in the parent's window
+  Child account  every account below the window account, each with its
+                 window, its state, enter and deallocate, and making a child:
+                 what an account does to another is done from above
   Make           the kinds of resource, by group
   Share          the accounts the window account is shared with on this
                  system, sharing with another, and ending a share
-  Sound          the two matrices of the tree's buses: the window account,
-                 the devices, its child accounts and the buses as rows, and
-                 the input weights and broadcast strengths; the same form in every
-                 account's window; see document/design_audio.html
+  Sound          in the login account's window alone, as it owns the tree's
+                 sound: the two matrices of the tree's buses, every account
+                 of the tree, the devices and the buses as rows, and the
+                 input weights and broadcast strengths; see
+                 document/design_audio.html
   Files          copy, move, share, open and delete the files of the window
                  account and the accounts below it, from the source, on the
                  left, to the destination, on the right
@@ -149,16 +150,17 @@ checkbutton.account-tree-grant check:indeterminate ,checkbutton.account-tree-per
   border-color: alpha(currentColor ,0.5);
   color: currentColor;
 }
-/* a master switch beside the Sound panel's title: green while the grant
-   arrives, checked when the switch is on, a green dash when it is off */
+/* the heading before each matrix's title, the login account's switch over
+   the system's grant: checked and green when on with the grant held, a dash
+   when on without it */
 checkbutton.account-tree-own check:checked ,checkbutton.account-tree-own check:indeterminate {
   background-image: none;
   background-color: #26a269;
   border-color: #26a269;
   color: white;
 }
-/* the grant cell of a device not on this system: hatched, as it cannot be
-   granted sound here */
+/* the grant cell of a device not on this system: hatched; its switch can be
+   on, a dash, until the device is here */
 checkbutton.account-tree-absent check ,checkbutton.account-tree-absent:disabled check {
   background-image: repeating-linear-gradient(45deg ,#9a9996 0px ,#9a9996 3px ,transparent 3px ,transparent 6px);
   border-color: #9a9996;
@@ -315,11 +317,13 @@ connects each signal producer to the gather ends of buses; the second connects e
 broadcast ends. A bus's own broadcast can be a producer for another bus, and a bus's gather end a consumer of \
 another's broadcast: those are the bus rows at the bottom.
 
-Rows: the window's account first, then the devices, then its child accounts, then the buses. The grant column is \
-a row's switch; the box before each matrix's title is the whole matrix's. A green cell has the grant, a \
-blue cell is a connection in force, a dash is set but without the grant. A device cell hatched grey is a device \
-not on this system: its settings are kept for the systems that have it. The right button on a grant cell gives a \
-menu. The bus panel, right of the matrices, renumbers the buses, and enables, deletes or adds each.
+The login account owns the tree's sound, and this window is its alone. Rows: the login account first, then the \
+devices, then every account of the tree, each followed by the accounts below it, then the buses. The grant \
+column is each row's grant box, independent of every other row's; the box before each matrix's title is the \
+heading, the login account's switch over the system's grant, and a box on is green only while the heading is. \
+A green cell has the grant, a blue cell is a connection in force, a dash is set but without the grant. A device cell hatched grey is a device not on this system: its \
+settings are kept for the systems that have it, and its switch, turned on, is a dash until the device is here. \
+The right button on a grant cell gives a menu. The bus panel, right of the matrices, renumbers the buses, and enables, deletes or adds each.
 
 An account is connected as a whole: every program of it plays and hears through the same row. To connect one \
 program apart from the others, run it in a child account of its own.
@@ -1333,6 +1337,7 @@ def build_window_class(Gtk ,GLib):
       tag__make(self.request__buffer)
       self.request__end = self.request__buffer.create_mark("end" ,self.request__buffer.get_end_iter() ,False)
       self.list__light__name = []
+      self.list__below__name = []       # every account below the window account, as last listed
 
       box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL ,spacing=PAD,
         margin_top=PAD ,margin_bottom=PAD ,margin_start=PAD ,margin_end=PAD)
@@ -1359,13 +1364,24 @@ def build_window_class(Gtk ,GLib):
     # ----------------------------------------------------------------------------
     # the windows of the panels
 
+    def is__login_window(self):
+      "whether the window account is a login account, the owner of its tree's sound"
+      return AccountTree.parent_of(self.window_account.name) == "root"
+
     def window__open(self ,key):
       """
       Open the window for key, or bring it forward when it is open. Files is
       the exception: each time it is asked for, another files window opens,
       so one can be used while another waits on a long transfer, or stays
-      as it is while something it needs is done in another.
+      as it is while something it needs is done in another. Sound opens in
+      the login account's window alone, as a window remembered open from
+      before this rule is not opened again elsewhere.
       """
+      if (key == "sound" or key in LIST__SOUND_WINDOW) and not self.is__login_window():
+        label = getattr(self ,"status__label" ,None)
+        if label is not None:
+          label.set_text("the sound of the tree is set in its login account's window alone")
+        return None
       if key == "files":
         window = FilesWindow(self ,self.window_account)
         self.list__files_window.append(window)
@@ -1560,6 +1576,7 @@ def build_window_class(Gtk ,GLib):
       box__clear(box)
       list__child = sorted(AccountTree.list__child_account(self.window_account.name) ,key=lambda c: library_order(c.name))
       self.list__light__name = [child.name for child in list__child]
+      self.list__below__name = list__account_below(self.window_account.name)[1:]
       if not list__child:
         box.append(self.label("(no child account)" ,dim=True))
         return
@@ -1608,11 +1625,13 @@ def build_window_class(Gtk ,GLib):
       line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
       line.append(self.label("Open"))
       for key ,text ,tooltip in (
-          ("child" ,"Child account" ,"each child account with its window, its state, enter and deallocate; and making one")
+          ("child" ,"Child account" ,"each account below this one, with its window, its state, enter and deallocate; and making a child")
           ,("make" ,"Make" ,"the kinds of resource that can be made for this account, by group")
           ,("share" ,"Share" ,"the accounts this one is shared with, sharing with another, and ending a share")
-          ,("sound" ,"Sound" ,"the tree's buses, the switches and permits of this account and its child accounts, and the volumes")
+          ,("sound" ,"Sound" ,"the tree's buses, the grant box and permits of every account of the tree, the devices, and the volumes")
           ,("files" ,"Files" ,"copy, move, open and share the files of this account and the accounts below it")):
+        # the login account owns the tree's sound; another account has no Sound window
+        if key == "sound" and not self.is__login_window(): continue
         button = Gtk.Button(label=text)
         button.set_tooltip_text(tooltip)
         button.connect("clicked" ,lambda b ,k=key: self.window__open(k))
@@ -1645,10 +1664,13 @@ def build_window_class(Gtk ,GLib):
 
     def panel__child_account(self):
       """
-      One row per child account of the window account: a button with its
-      short name, which opens its window, its state, enter and deallocate;
-      and making one. The states are read again every few seconds, so a
-      session starting or ending shows without reopening the window.
+      One row per account below the window account, depth first, each
+      followed by the accounts below it, as the files window and the Sound
+      window list them: a button with its name from the window account,
+      which opens its window, its state, enter and deallocate; and making a
+      child. An account is deallocated after every account below it. The
+      states are read again every few seconds, so a session starting or
+      ending shows without reopening the window.
       """
       frame ,self.child__box = self.panel("Child account")
       self.child__fill()
@@ -1661,14 +1683,14 @@ def build_window_class(Gtk ,GLib):
       self.child_state__label = []
       state = "present" if self.window_account.home_exists else "not found"
       box.append(self.label(f"home   {self.window_account.home}   ({state})" ,dim=True))
-      list__child = sorted(AccountTree.list__child_account(self.window_account.name) ,key=lambda c: library_order(c.name))
+      list__child = AccountTree.list__account_below(self.window_account.name)
       if not list__child:
         box.append(self.label("(none)" ,dim=True))
       else:
         grid = Gtk.Grid(column_spacing=PAD*2 ,row_spacing=PAD)
         set__session = AccountTree.set__session__system_uid()
         for i ,child in enumerate(list__child):
-          button = Gtk.Button(label=AccountTree.short_name(child.name))
+          button = Gtk.Button(label=name__relative(child.name ,self.window_account.name))
           button.get_child().set_xalign(0)
           button.set_hexpand(True)
           button.set_tooltip_text(f"open the resource window of {child.name}; it runs under {child.name}, with its authority")
@@ -1730,9 +1752,11 @@ def build_window_class(Gtk ,GLib):
         return False
       if self.notice__source is None and self.notice__attach():
         self.refresh()                 # the notice file was made, so a change was made
-      list__name = sorted((child.name for child in AccountTree.list__child_account(self.window_account.name)) ,key=library_order)
-      if list__name != self.list__light__name:
-        self.light__fill()             # made or deallocated from elsewhere
+      # an account made or deallocated from elsewhere, at any depth: the child
+      # buttons count the accounts below each child, and the Child account
+      # window lists them all
+      if list__account_below(self.window_account.name)[1:] != self.list__below__name:
+        self.light__fill()
         self.child__fill()
         return self.get_visible()
       set__session = AccountTree.set__session__system_uid()
@@ -1792,8 +1816,9 @@ def build_window_class(Gtk ,GLib):
       The Sound panel; its title is Sound, then the version of the code this
       window runs, its last number the pass, so a person sees whether a pass
       just installed is the one running; a window opened before the install
-      shows the version before it. The master switches are in the patch
-      panel, each before the title of the matrix it grants.
+      shows the version before it. The headings are in the patch panel,
+      each before the title of the matrix it grants. The window is the
+      login account's alone: it owns the tree's sound.
       """
       frame ,self.sound__box = self.panel("Sound")
       title = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
@@ -1808,14 +1833,13 @@ def build_window_class(Gtk ,GLib):
 
     def sound__master_check(self ,sound ,end):
       """
-      The master switch for end, set before the title of its matrix in the
-      patch panel: gather before the producers', broadcast before the
-      consumers', so it is plain what it grants. The box is empty when the
-      grant for its end does not arrive at the window account; a green check
-      when it arrives and the switch is on; a green dash when it arrives and
-      the switch is off. Off, the grant for that end stops at the window
-      account: its own programs and every account below it are silent on
-      that end. None when the sound has no master for end.
+      The heading for end, set before the title of its matrix in the patch
+      panel: gather before the producers', broadcast before the consumers',
+      so it is plain what it grants. It is the login account's switch over
+      the system's grant: blank when off; a green check when on and the
+      system's grant held; a dash when on and the grant not held. Every box
+      of the tree for its end is green only while the heading is. None when
+      the sound has no heading for end.
       """
       name = self.window_account.name
       for master in sound["list__master"]:
@@ -1824,15 +1848,13 @@ def build_window_class(Gtk ,GLib):
         check = Gtk.CheckButton()
         check.add_css_class("account-tree-own")
         check.set_active(is__reached and is__on)
-        check.set_inconsistent(is__reached and not is__on)
-        if name == sound["login"]:
-          source = ("the system's grant arrives" if is__reached else
-                    f"the system issues no grant to {name}; the administrator issues one with"
-                    f" Account-Tree_admin sound grant issue {name}")
-        else:
-          source = f"the grant for {end} ends {'arrives' if is__reached else 'does not arrive'} from the parent"
-        check.set_tooltip_text(f"the master switch for {end} ends: {source}; {name} and every account below it are"
-                               f" {'on' if is__on else 'silent'} on {end} ends; click to turn it {'off' if is__on else 'on'}")
+        check.set_inconsistent(is__on and not is__reached)
+        source = ("the system's grant is held" if is__reached else
+                  f"the system issues no grant to {name}; the administrator issues one with"
+                  f" Account-Tree_admin sound grant issue {name}")
+        check.set_tooltip_text(f"the heading for {end} ends, {'on' if is__on else 'off'}: {source}; every row of the tree"
+                               f" is {'on as its box says' if is__on else 'silent'} on {end} ends;"
+                               f" click to turn it {'off' if is__on else 'on'}")
         check.connect("toggled" ,lambda c ,e=end ,o=is__on: self.sound__own_toggle(f"master.{e}" ,not o))
         return check
       return None
@@ -1845,7 +1867,7 @@ def build_window_class(Gtk ,GLib):
     def sound__fill(self):
       """
       Fill the Sound window and each of its own windows open, from one
-      sound_show: the Sound window, the master switches, the toolbar, a
+      sound_show: the Sound window, the headings, the toolbar, a
       summary, and the buttons that open the patch panel, the input weights,
       the broadcast strength and the awareness, each in a window of its own,
       as the four together are too large for many screens.
@@ -1979,7 +2001,7 @@ def build_window_class(Gtk ,GLib):
                            ,("broadcast" ,"Signal consumers from bus broadcast")):
           frame ,inner = self.panel(title)
           frame.set_valign(Gtk.Align.START)
-          # the master switch for the matrix's end, before its title
+          # the heading for the matrix's end, before its title
           check = self.sound__master_check(sound ,end)
           if check is not None:
             heading = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
@@ -2172,18 +2194,21 @@ def build_window_class(Gtk ,GLib):
       headed by its bus's number alone. Above the numbers, a menu for each
       bus: disable, enable, add a bus to the right, delete. The rows, from
       the top: the window account; each device for that end, a source among
-      the producers and a sink among the consumers; each child account; and
-      each bus's other end, its links. The grant column is first.
+      the producers and a sink among the consumers; every account below the
+      window account, depth first, each named from the window account, as
+      zone·Taiwan's child Signal is Taiwan·Signal in zone's window; and each
+      bus's other end, its links. The grant column is first.
 
       Each matrix's grant column is for its own end, independent of the
-      other's. The window account's grant cell is its self switch, for its
-      own programs alone: off, blank; on, full while the window account
-      carries the grant for the end, gray while it does not. The master
-      switch for the matrix's end is before the matrix's title. A
-      device's grant cell is hatched when the device is not on this system:
-      it cannot be granted sound here, and its settings are kept. The right
-      button on a grant cell gives a menu: grant on, grant off, and for a
-      device not on this system, delete row. A permit is blue only while its
+      other's, and each row's box independent of every other row's: off,
+      blank; on, full while the heading for the end is, gray while it is
+      not. The login account's own box is its self switch. The heading for
+      the matrix's end is before the matrix's title. A
+      device's grant cell is hatched when the device is not on this system,
+      and its settings are kept: its switch can be turned on, and is a dash
+      until the device is here, then green. The right button on a grant cell
+      gives a menu: grant on, grant off, and for a device not on this
+      system, delete row. A permit is blue only while its
       row has the grant; held in a row without the grant, it is a dash. The
       devices, the bus rows and the bus panel are the hub's, set only in the
       login account's window.
@@ -2200,9 +2225,8 @@ def build_window_class(Gtk ,GLib):
       grid.attach(row_head ,0 ,1 ,1 ,1)
       head = self.label("<b>grant</b>" ,markup=True ,wrap=False)
       head.set_halign(Gtk.Align.CENTER)
-      head.set_tooltip_text(f"each row's grant switch for {end} ends, independent of the other matrix's: a child's,"
-                            " set here by the window account; the top row's, the window account's self switch, for"
-                            " its own programs alone; the right button gives a menu")
+      head.set_tooltip_text(f"each row's grant box for {end} ends, independent of the other matrix's and of every other"
+                            " row's; green while the heading before the title is; the right button gives a menu")
       grid.attach(head ,1 ,1 ,1 ,1)
       for column ,bus in enumerate(list__bus ,2):
         is__off = bus["is__off"]
@@ -2217,7 +2241,7 @@ def build_window_class(Gtk ,GLib):
       list__row = [(own["name"] ,own)]
       list__row += [(r["description"] or r["name"] ,r) for r in sound["list__row"][1:]
                     if r["kind"] == "device" and any(m["permit"] == f"grant.{end}" and m["mark"] != "none" for m in r["list__mark"])]
-      list__row += [(AccountTree.short_name(r["name"]) ,r) for r in sound["list__row"][1:] if r["kind"] == "account"]
+      list__row += [(name__relative(r["name"] ,self.window_account.name) ,r) for r in sound["list__row"][1:] if r["kind"] == "account"]
       list__row += [(f"bus {bus['number']} {other}" ,{"kind": "bus" ,"name": bus["number"]}) for bus in list__bus]
 
       for i ,(text ,row) in enumerate(list__row ,2):
@@ -2270,10 +2294,8 @@ def build_window_class(Gtk ,GLib):
             grid.attach(Gtk.Label(label="") ,column ,i ,1 ,1)
             continue
           is__grant = bus is None
-          if row["kind"] == "device" or (is__own and not is__grant):
-            is__able = is__login
-          else:
-            is__able = True
+          # the login account owns the tree's sound and sets every cell
+          is__able = is__login
           if bus is not None and bus["is__off"]:
             is__able = False
           check = Gtk.CheckButton(halign=Gtk.Align.CENTER)
@@ -2282,32 +2304,24 @@ def build_window_class(Gtk ,GLib):
             check.add_css_class("account-tree-absent")
           check.set_active(mark == "full")
           check.set_inconsistent(mark == "gray")
-          # a device not on this system cannot be granted sound; its switch can
-          # still be turned off, and its row deleted from the right button's
-          # menu, so the cell takes clicks, and a click that would grant it
-          # puts the panel back as it was
-          is__refused = is__grant and is__absent and mark == "blank"
           check.set_sensitive(is__able)
           symbol = SWITCH__SYMBOL if is__grant else MARK__SYMBOL
           verb = ("turn it on" if is__grant else "issue it") if mark == "blank" else ("turn it off" if is__grant else "revoke it")
           name = row["description"] if row["kind"] == "device" else row["name"]
           if is__own and is__grant:
-            check.set_tooltip_text(f"the self switch of {row['name']} for {end} ends, its own programs alone:"
-                                   f" {'off' if mark == 'blank' else 'on'}{'' if mark != 'gray' else ', and the grant not carried'};"
+            check.set_tooltip_text(f"the grant box of {row['name']} for {end} ends, its own programs alone:"
+                                   f" {'off' if mark == 'blank' else 'on'}{'' if mark != 'gray' else ', and the heading not green'};"
                                    f" click to {verb}")
             toggle = lambda is__on: self.sound__own_toggle(f"self.{end}" ,is__on)
           else:
-            where = ": not on this system, so it cannot be granted sound here" if is__absent and is__grant else ""
+            where = ": not on this system; on, a dash until the device is here" if is__absent and is__grant else ""
             check.set_tooltip_text(f"{name}  {permit}: {symbol[mark]}{where}"
-                                   + (f"; click to {verb}" if is__able else "; set from above"))
+                                   + (f"; click to {verb}" if is__able else "; set in the login account's window"))
             toggle = lambda is__on ,r=row ,p=permit ,m=mark: self.sound__permit_set(r ,p ,is__on)
-          if is__refused:
-            check.connect("toggled" ,lambda c: GLib.idle_add(lambda: self.sound__fill() and False))
-          else:
-            check.connect("toggled" ,lambda c ,t=toggle ,m=mark: t(m == "blank"))
+          check.connect("toggled" ,lambda c ,t=toggle ,m=mark: t(m == "blank"))
           if is__grant and is__able:
             self.right_menu__attach(check ,[
-              ("grant on" ,mark == "blank" and not is__absent ,lambda t=toggle: t(True))
+              ("grant on" ,mark == "blank" ,lambda t=toggle: t(True))
               ,("grant off" ,mark != "blank" ,lambda t=toggle: t(False))
             ] + ([("name" ,True ,lambda r=row ,w=check: self.device__name_ask(r ,w))] if row["kind"] == "device" else [])
               + ([("delete row" ,True ,lambda r=row: self.sound__device_delete(r))] if is__absent else []))
@@ -2592,7 +2606,7 @@ def build_window_class(Gtk ,GLib):
                             ,lambda v ,l ,m ,n=r["name"]: self.sound__device_volume_set(n ,v ,l ,m)))
       for r in sound["list__row"][1:]:
         if r["kind"] == "account":
-          list__row.append((AccountTree.short_name(r["name"]) ,level(r) ,True
+          list__row.append((name__relative(r["name"] ,self.window_account.name) ,level(r) ,True
                             ,lambda v ,l ,m ,n=r["name"]: set__account(n ,v ,l ,m)))
       for bus in sound["list__bus"]:
         list__row.append((f"bus {bus['number']} {'gather' if is__weight else 'broadcast'}" ,level(bus)

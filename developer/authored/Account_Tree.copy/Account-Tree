@@ -24,7 +24,8 @@ Usage: Account-Tree <command> [argument ...]
                        and acts with its authority: for an account below this
                        one it is started as a session of that account, on your
                        display, as enter starts a shell
-  list <account>       print the child accounts of <account>
+  list <account>       print every account below <account>, depth first: each
+                       child followed by the accounts below it
   resource             print the kinds of resource, and which the window can allocate
   current              print the current account, the one this program runs
                        under, absolutely, as ·Thomas·developer
@@ -63,24 +64,22 @@ Usage: Account-Tree <command> [argument ...]
   share <account> list
                        print the accounts the account is shared with here
   sound show <account>
-                       print the sound of <account>: its tree's buses and who
-                       holds a permit for each end, the marks of the permits of
-                       <account> and its child accounts, and the links between
-                       buses. A mark is full, the permit held and in force;
-                       gray, held and not in force; or blank, not held
+                       print the sound of <account>: its tree's heading and
+                       buses and who holds a permit for each end, the marks of
+                       <account> and every account below it, and the links
+                       between buses. A mark is full, on or held and in force;
+                       gray, on or held and not in force; or blank, off or not
+                       held. Any account of the tree can read it
   sound permit issue|revoke <account> grant [gather|broadcast]
   sound permit issue|revoke <account> <bus> gather|broadcast
-                       turn a grant switch of <account> on or off, for one end
+                       for the login account, which owns its tree's sound:
+                       turn the grant box of <account> on or off, for one end
                        or both, or issue it a permit for an end of a bus, by
-                       number, or revoke one. An account's switches and
-                       permits are set by an account above it; the login
-                       account's permits by itself too, and its grant by the
-                       system, as though from root. A permit is in force while
-                       the account's own programs have the grant for its end:
-                       the grant arriving, from the system for the login
-                       account, else through its switch for the end, set by
-                       its parent, and its parent carrying it; and the
-                       account's master and self switches for the end on
+                       number, or revoke one. A box is independent of every
+                       other account's; a permit is in force while the
+                       account's box for its end is on and the tree's heading
+                       for that end is: on, and the system's grant held. The
+                       login account's own box is its self switch, below
   sound probe          print what this account's sound is doing: the router's
                        unit, journal and plan, the FIFOs, the audio nodes, the
                        links, the stream targets and WirePlumber's view; for
@@ -98,23 +97,24 @@ Usage: Account-Tree <command> [argument ...]
                        is not running; the hub's router does this on its own
                        within half a minute
   sound on|off <account> [master|self] [gather|broadcast]
-                       turn a switch of <account> on or off, for one end or
-                       both: master, by default, for its whole panel, its own
-                       programs and every account below it; self for its own
-                       programs alone. Set by <account> itself or an account
-                       above it; on until turned off
+                       for the login account, of itself: turn the tree's
+                       heading, master, by default, on or off, for one end or
+                       both: off, every account of the tree is silent on that
+                       end; or self, its own grant box, its own programs
+                       alone. On until turned off
   sound device issue|revoke <device> grant
   sound device issue|revoke <device> <bus> gather|broadcast
                        for the login account: turn a device row's switch on or
                        off, or put the device on a bus end, or take it off; the
                        device by its node name, as sound show lists it, a sink
                        on broadcast ends and a source on gather ends. Its switch
-                       is not turned on while the device is not on this system
+                       can be on while the device is not on this system: the row
+                       is then not active, and becomes active once it is here
   sound volume <account> <volume> [<limit>] [mute|unmute]
   sound weight <account> <volume> [<limit>] [mute|unmute]
                        an account's broadcast strength, the volume of what its
                        programs produce, or its input weight, the volume of what
-                       they hear; set by the account or one above it. In
+                       they hear; set by the login account of its tree. In
                        percent, 100 as produced or heard, at most its limit
   sound device volume <device> <volume> [<limit>] [mute|unmute]
                        for the login account: a device's volume, set on the
@@ -301,11 +301,11 @@ def command__window(rest):
 def command__list(rest):
   entry = account_argument(rest ,"list")
   if entry is None: return 1
-  child_account__print(AccountTree.list__child_account(entry.name))
+  child_account__print(AccountTree.list__account_below(entry.name))
   return 0
 
 def child_account__print(list__child):
-  "print a list of AccountTree.list__child_account: one line each, its name, system uid and home"
+  "print a list of accounts, as AccountTree.list__account_below gives: one line each, its name, system uid and home"
   for child in list__child:
     print(f"{child.name:<28}{child.uid:>7}  {child.home}")
 
@@ -539,8 +539,8 @@ def sound__print(sound ,name):
   if not sound["is__configured"]:
     print("  sound is not configured for the tree yet; the default buses below are made when its first switch or permit is set")
   for master in sound["list__master"]:
-    print(f"master {master['end']:<9} {name}: {'on' if master['is__on'] else 'off'}; the grant"
-          f" {'arrives' if master['is__reached'] else 'does not arrive'} from above")
+    print(f"heading {master['end']:<9} {sound['login']}: {'on' if master['is__on'] else 'off'}; the system's grant"
+          f" {'held' if master['is__reached'] else 'not held'}")
   sound__print_bus(sound)
   list__permit = [m["permit"] for m in sound["list__row"][0]["list__mark"]]
   width = max(len(r["name"]) for r in sound["list__row"]) + 2
