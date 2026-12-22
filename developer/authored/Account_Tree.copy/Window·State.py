@@ -26,9 +26,12 @@ account, so the account owns the file. It holds:
                  directory; the path is added after the command. None kept
                  is xdg-open
   setting_shift_click
-                 what a click with Shift held on a child account's button
-                 does: kind terminal, a terminal with the child's shell, or
-                 kind command, the command given, run in the child
+                 the command the account window's run button runs in an
+                 account, empty for none. Named for what gave it before pass
+                 74, a click with Shift held on a child account's button,
+                 which ran it, for kind command, or opened a terminal, for
+                 kind terminal; the command given then is kept, and kind is
+                 read no more
 
 A database that cannot be opened, as on a home not mounted, leaves the
 window without its memory and nothing else: is__open says so, and every
@@ -204,14 +207,14 @@ class WindowState:
     self.write("INSERT INTO setting_command(name ,command) VALUES (? ,?)"
                " ON CONFLICT(name) DO UPDATE SET command = excluded.command" ,name ,command.strip())
 
-  def shift_click__of(self):
-    "(kind ,command): what Shift and a click on a child's button does; a terminal when nothing is kept"
-    list__row = self.rows("SELECT kind ,command FROM setting_shift_click WHERE id = 1")
-    return tuple(list__row[0]) if list__row else ("terminal" ,"")
+  def run_command__of(self):
+    "the command the account window's run button runs in an account; empty when none is kept"
+    list__row = self.rows("SELECT command FROM setting_shift_click WHERE id = 1")
+    return list__row[0][0].strip() if list__row else ""
 
-  def shift_click__set(self ,kind ,command):
-    self.write("INSERT INTO setting_shift_click(id ,kind ,command) VALUES (1 ,? ,?)"
-               " ON CONFLICT(id) DO UPDATE SET kind = excluded.kind ,command = excluded.command" ,kind ,command)
+  def run_command__set(self ,command):
+    self.write("INSERT INTO setting_shift_click(id ,kind ,command) VALUES (1 ,'command' ,?)"
+               " ON CONFLICT(id) DO UPDATE SET command = excluded.command" ,command.strip())
 
   def option__set(self ,option):
     self.write("INSERT INTO transfer_option(id ,exist ,merge) VALUES (1 ,? ,?)"

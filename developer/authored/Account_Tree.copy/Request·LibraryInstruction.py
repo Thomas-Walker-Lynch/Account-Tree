@@ -31,17 +31,19 @@ given to the account, is not taken back when the session ends; it lasts as long 
 display does.
 
 make_child_account and deallocate call the work functions of ChildAccount.py,
-share_with and share_remove those of Share.py, and the sound requests those
-of Sound.py, which Account-Tree_admin calls too. Those report through a
-Common.Log, which prints to standard output; the interpreter's standard
-output is for its verdict alone, so they are given LogInterpreter, which
-reports each line as the interpreter's own, on standard error.
+account_rename that of ChildAccount·Rename.py, share_with and share_remove
+those of Share.py, and the sound requests those of Sound.py, which
+Account-Tree_admin calls too. Those report through a Common.Log, which prints
+to standard output; the interpreter's standard output is for its verdict
+alone, so they are given LogInterpreter, which reports each line as the
+interpreter's own, on standard error.
 """
 
 import grp ,os ,pwd ,secrets ,subprocess
 
 import Common
 import ChildAccount
+import ChildAccount·Rename
 import Notice
 import Share
 import Sound
@@ -373,6 +375,11 @@ class LibraryInstruction:
     log = LogInterpreter(self._log)
     if not ChildAccount.child__deallocate(account_name ,log ,False):
       raise log.failure(f"deallocating {account_name}")
+
+  def account_rename(self ,account_name ,short_name):
+    log = LogInterpreter(self._log)
+    if not ChildAccount·Rename.child__rename(account_name ,short_name ,log ,False):
+      raise log.failure(f"renaming {account_name}")
 
   def share_with(self ,account_name ,list__account_name):
     log = LogInterpreter(self._log)

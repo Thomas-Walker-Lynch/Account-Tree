@@ -562,6 +562,12 @@ def attach(dirp__storage ,branch ,log ,preview):
     return
   log.line("found" ,f"database {db.short()}" ,f"series {db.head()[0]}, chain verified")
 
+  # accounts of the storage renamed on another system, or here by a rename cut
+  # off part way, get their names before anything goes by them. One that cannot
+  # is logged, and is attached under the name it has here
+  import ChildAccount·Rename   # here, as it imports this module
+  ChildAccount·Rename.rename__finish(system_db ,db ,dirp__Account_Tree ,log ,preview)
+
   # a removable storage plugged in again: make again the system accounts its
   # unplug deleted, before anything reads the rows in use
   set__promised = set()

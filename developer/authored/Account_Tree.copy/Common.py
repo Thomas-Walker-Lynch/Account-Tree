@@ -64,6 +64,7 @@ class Log:
     "ended": "would end" ,"watching": "would watch" ,"written": "would write" ,"reloaded": "would reload",
     "unplugged": "would unplug" ,"forgotten": "would forget",
     "changed owner": "would change owner" ,"moved": "would move",
+    "renamed": "would rename" ,"renamed system account": "would rename system account",
   }
 
   def __init__(self ,preview):

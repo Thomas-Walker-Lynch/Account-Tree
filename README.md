@@ -6,7 +6,7 @@ Account-Tree divides a person's work among Linux accounts arranged in a tree. A 
 
 What Account-Tree adds to plain Linux accounts is the structure and the tools to live with many of them: accounts made and removed without the administrator, entered without a password, files moved between them safely, sound routed between them under the person's control, and the whole set carried on a drive from one machine to another.
 
-![The main window of the login account Thomas, with three child accounts](document/screenshot_window_Thomas.png)
+![The initial window of the login account Thomas, and its account window, with a row for each account below it](document/screenshot_window_Thomas.png)
 
 
 ## The account tree
@@ -28,14 +28,14 @@ Two words are kept apart throughout the project. A **person** is the agent at th
 
 A parent administers the accounts below it, with no `sudo` and no administrator:
 
-1. **Make and remove child accounts.** `Account-Tree account make child Internet`, or the window's Child account panel. Up to 100 accounts can be below an account unless the administrator sets another limit.
-2. **Enter a child.** `Account-Tree enter Internet` starts a login shell under `Thomas·Internet` in the same terminal. Every program started from it runs under the child and opens its windows on your display. The window's Child account panel has an enter button that does the same in a new terminal.
+1. **Make, rename and remove child accounts.** `Account-Tree account make child Internet`, `account rename` and `account deallocate`, or the buttons `make child`, `rename` and `deallocate` on an account's row in the account window. A rename takes the accounts below along, and keeps files, shares, sound settings and passwords, on every machine the storage is plugged into. Up to 100 accounts can be below an account unless the administrator sets another limit.
+2. **Enter a child.** `Account-Tree enter Internet` starts a login shell under `Thomas·Internet` in the same terminal. Every program started from it runs under the child and opens its windows on your display. The `enter` button on the account's row does the same in a new terminal.
 3. **Move files between accounts.** The files window, or `Account-Tree file copy`, `file move`, `file rename`, `file directory make` and `file delete`. A transfer is made by [Eanpi](https://github.com/Thomas-Walker-Lynch/Eanpi), the file system that serves every home, as at one instant: whatever a program does to the files being moved, or to the destination directory, waits until the transfer is over and then finds the result. A transfer is refused, with nothing changed, when a program holds one of the files open, and the refusal names the file and the program holding it. Each side is checked with its own account's rights, so a transfer can do nothing the two accounts could not do themselves, and what is placed belongs to the account receiving it. Conflicts are refused unless you choose replace, rename or merge.
 4. **Open a child's file** with the program the desktop gives its kind, started under the child. A PDF a browser account downloaded is opened by a viewer running under that account, so a crafted file cannot reach the parent's files.
 5. **Share** an account's files with other accounts of the tree, through the first account's own group, kept on the storage so the share holds on every machine.
 6. **Route sound** between accounts with a patch panel; see Sound below.
 
-Each account has its own window, which runs under that account and acts with that account's authority. Clicking a child in the main window opens the child's window, running under the child. So what a window offers is exactly what its account can do, however many windows are on one desktop.
+Each account has its own window, which runs under that account and acts with that account's authority. The first window has three buttons, `account`, `file` and `sound`; `account` lists the account and every account below it, each with a button for everything that can be done to it, and `window` there opens that account's own window, running under it. So what a window offers is exactly what its account can do, however many windows are on one desktop.
 
 
 ## How a request is decided

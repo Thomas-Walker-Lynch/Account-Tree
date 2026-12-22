@@ -15,6 +15,7 @@ person's account, which the gate learns from the kernel as its real uid.
   enter               ask to enter a child account; the terminal of the session
   make_child_account  ask to make an account below this one; its name and uids
   deallocate          ask to deallocate an account below this one
+  account_rename      ask to give an account below this one another short name
   share_with          ask to share an account with others
   share_remove        ask to end shares
   sound_show          ask what the window shows of an account's sound
@@ -270,6 +271,10 @@ def share_remove(account_name ,list__member):
 def deallocate(account_name):
   "Ask to deallocate account_name. Returns output. Raises RequestError."
   return request(f"the request to deallocate {account_name}" ,"deallocate" ,[account_name])[1]
+
+def account_rename(account_name ,short_name):
+  "Ask to give account_name, below this program's account, the short name short_name. Returns output. Raises RequestError."
+  return request(f"the request to rename {account_name}" ,"account_rename" ,[account_name ,short_name])[1]
 
 def sound_show(account_name):
   "Ask what the window shows of account_name's sound; the sound value of Request·Language.py. Raises RequestError."

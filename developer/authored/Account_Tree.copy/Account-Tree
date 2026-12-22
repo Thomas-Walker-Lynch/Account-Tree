@@ -33,8 +33,8 @@ Usage: Account-Tree <command> [argument ...]
                        run the command, its words joined by spaces, in a
                        session of <account>, an account below this one, with
                        no terminal, on this display, as the first thing that
-                       account's login shell does; as the window's Shift-click
-                       does when Settings gives it a command
+                       account's login shell does; as the account window's run
+                       button does with the command settings gives it
   enter <account>      start a login shell of <account>, an account below this
                        one, in this terminal; the shell, and every program started
                        from it, runs under <account>, and can open windows on
@@ -52,6 +52,17 @@ Usage: Account-Tree <command> [argument ...]
                        goes, and its home is moved aside on its storage, for
                        the administrator to remove. Without confirmed, you are
                        asked to type its full name
+  account rename <account> <short name> [confirmed]
+                       give <account>, an account below this one, another
+                       short name, the last part of its name, as Zone for
+                       Thomas·zone; it keeps its parent, and each account below
+                       it takes the name that follows, Thomas·Zone·Taiwan for
+                       Thomas·zone·Taiwan. Their processes are ended first.
+                       Files, shares, sound settings and password are kept, on
+                       every system the storage is plugged into. A path a
+                       program wrote into a file, /home/<old name>/..., is not
+                       changed. Without confirmed, you are asked to type its
+                       full name
   share <account> with <account> ...
                        share the first account's files with each account after
                        with: each becomes a member of the first account's own
@@ -430,7 +441,7 @@ def report(output):
 def command__account(rest):
   import Request·Composer as composer
   if not rest:
-    print("Error: account is given make or deallocate." ,file=sys.stderr)
+    print("Error: account is given make, rename or deallocate." ,file=sys.stderr)
     return 1
   word ,rest = rest[0] ,rest[1:]
   try:
@@ -444,6 +455,17 @@ def command__account(rest):
       made ,output = composer.make_child_account(name)
       report(output)
       print(f"made {made['name']}  system uid {made['system_uid']}  database uid {made['database_uid']}")
+      return 0
+    if word == "rename":
+      if len(rest) < 2:
+        print("Error: account rename is given an account name and its new short name." ,file=sys.stderr); return 1
+      name = account_name(rest[0])
+      if name is None:
+        return 1
+      if not is__confirmed(name ,rest[2:] ,"Rename"):
+        return 1
+      report(composer.account_rename(name ,rest[1]))
+      print(f"renamed {name} to {AccountTree.parent_of(name)}{AccountTree.SEPARATOR}{rest[1]}")
       return 0
     if word == "deallocate":
       if not rest:
@@ -464,7 +486,7 @@ def command__account(rest):
       print(error.output.rstrip() ,file=sys.stderr)
     print(f"Error: {error}" ,file=sys.stderr)
     return 1
-  print(f"Error: account is given make or deallocate, not {word!r}." ,file=sys.stderr)
+  print(f"Error: account is given make, rename or deallocate, not {word!r}." ,file=sys.stderr)
   return 1
 
 def command__share(rest):

@@ -5,36 +5,48 @@ Window - the Account-Tree resource window
 One window shows the resources of one account, the window account, runs
 under it, and acts with its authority. So a window means the same thing
 however many are open on one desktop: what it offers is what its account can
-do. Clicking a child account asks the request gate to open that account's
-window, which the gate starts as a session of the child account, on this
-window's display, as enter starts a shell; it is the window the child would
+do. The window button of an account below asks the request gate to open that
+account's window, which the gate starts as a session of that account, on this
+window's display, as enter starts a shell; it is the window the account would
 get from a shell of its own.
 
-The main window is small: a line naming the window account, a button for
-each of its child accounts, which enters it in a new terminal, with the
-number of accounts below it beside its name when there are any; the Open
-row; and the result of the last request, with the button opening the log
-of them all. Each panel opens from the Open row in a window of its own, a
+The initial window is small: a line naming the window account, a row of three
+buttons, account, file and sound, and the result of the last request, with the
+button opening the log of them all. Each button opens a window of its own, a
 framed area in which every option is visible without menus. An option that
-has no implementation yet is shown greyed out. Pointing at any option shows
-what it does in a tooltip.
+does not apply, or has no implementation yet, is shown greyed out. Pointing at
+any option shows what it does in a tooltip.
 
-  Child account  every account below the window account, each with its
-                 window, its state, enter and deallocate, and making a child:
-                 what an account does to another is done from above
-  Make           the kinds of resource, by group
-  Share          the accounts the window account is shared with on this
-                 system, sharing with another, and ending a share
-  Sound          in the login account's window alone, as it owns the tree's
+  account        the window account, then every account below it, depth first,
+                 a row for each: its name, then a button for each thing done
+                 to an account, window, enter, run, share, make child, rename
+                 and deallocate, then its state. What an account does to
+                 another is done from above, so the window account's own row
+                 has what it does for itself alone
+  file           copy, move, share, open and delete the files of the window
+                 account and the accounts below it, from the source, on the
+                 left, to the destination, on the right
+  sound          in the login account's window alone, as it owns the tree's
                  sound: the two matrices of the tree's buses, every account
                  of the tree, the devices and the buses as rows, and the
                  input weights and broadcast strengths; see
                  document/design_audio.html
-  Files          copy, move, share, open and delete the files of the window
-                 account and the accounts below it, from the source, on the
-                 left, to the destination, on the right
-  Request log    what each request did, as the request interpreter reported
+
+From the account window:
+
+  share          the accounts the account of the row is shared with on this
+                 system, sharing with another, and ending a share
+  make resource  the kinds of resource, by group
+
+And from the initial window:
+
+  settings       the command the run button gives an account, and those the
+                 files window opens a file and a directory with
+  request log    what each request did, as the request interpreter reported
                  it, or why it was refused
+
+A button's label is written as RT writes an identifier: small letters, but
+for a proper noun, as in WireGuard tunnel.
 
 The window keeps what it remembers between openings, its request log, the
 size of each window, the windows open when it closed, and the files
@@ -80,13 +92,14 @@ ENTER__SCRIPT = '"$1" enter "$2" || { echo; echo "Press Enter to close this term
 MARK__SYMBOL = {"blank": "not held" ,"gray": "held, and its row without the grant" ,"full": "held and in force"}
 SWITCH__SYMBOL = {"blank": "off" ,"gray": "on, and the grant does not reach the row" ,"full": "on, and the row active"}
 
-# the windows the main window opens, by key, and the title of each
-WINDOW__TITLE = {"child": "child account" ,"make": "make" ,"share": "share" ,"sound": "sound" ,"files": "files"
+# the windows the initial window and those it opens open, by key, and the title of each
+WINDOW__TITLE = {"account": "account" ,"make": "make resource" ,"share": "share" ,"sound": "sound" ,"files": "file"
                  ,"request": "request log" ,"patch": "patch panel" ,"weight": "input weights" ,"strength": "broadcast strength"
                  ,"aware": "awareness" ,"settings": "settings"}
 # the windows the Sound window opens, each a part of the patch panel, in the
 # order of its buttons
 LIST__SOUND_WINDOW = ("patch" ,"weight" ,"strength" ,"aware")
+SIZE__INITIAL = "initial"   # the initial window's size; main, kept before pass 74, was of a taller window
 SIZE__TRANSCRIPT = "files·transcript"   # the files window's transcript, whose height its divider sets
 SECOND__AWARE = 5     # how often the Awareness window reads the routers' reports while it is open
 SECOND__AWARE_LINE = 30    # how often the Sound window reads them again for its awareness line while it is open
@@ -460,7 +473,7 @@ def build_window_class(Gtk ,GLib):
       panel.append(grid)
       box.append(frame)
 
-      close = Gtk.Button(label="Close" ,halign=Gtk.Align.END)
+      close = Gtk.Button(label="close" ,halign=Gtk.Align.END)
       close.connect("clicked" ,lambda b: self.close())
       box.append(close)
       self.set_child(box)
@@ -472,18 +485,18 @@ def build_window_class(Gtk ,GLib):
     A small window asking for one line of text: its question, an entry, and a
     button that acts on what was typed. With confirm, the button is offered
     only once the entry holds exactly that text, as for deallocation, where
-    the account's full name is typed.
+    the account's full name is typed. text is what the entry holds at first.
     """
 
-    def __init__(self ,parent ,title ,question ,verb ,action ,confirm=None ,placeholder=""):
+    def __init__(self ,parent ,title ,question ,verb ,action ,confirm=None ,placeholder="" ,text=""):
       super().__init__(transient_for=parent ,modal=True)
       self.set_title(f"Account-Tree: {title}")
       box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL ,spacing=PAD,
         margin_top=PAD*2 ,margin_bottom=PAD*2 ,margin_start=PAD*2 ,margin_end=PAD*2)
       box.append(self.label(question))
-      self.text = Gtk.Entry(placeholder_text=placeholder)
+      self.text = Gtk.Entry(placeholder_text=placeholder ,text=text)
       box.append(self.text)
-      cancel = Gtk.Button(label="Cancel")
+      cancel = Gtk.Button(label="cancel")
       cancel.connect("clicked" ,lambda b: self.close())
       self.do = Gtk.Button(label=verb)
       self.do.add_css_class("destructive-action" if confirm else "suggested-action")
@@ -507,7 +520,7 @@ def build_window_class(Gtk ,GLib):
   class ConfirmWindow(PanelHelper ,Gtk.Window):
     """
     A small window asking whether to go on: what is to be done, the things
-    it is to be done to, and two buttons, Cancel, which has the focus, and
+    it is to be done to, and two buttons, cancel, which has the focus, and
     one that acts. Escape cancels.
     """
 
@@ -521,7 +534,7 @@ def build_window_class(Gtk ,GLib):
         line = self.label("    " + text)
         line.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
         box.append(line)
-      cancel = Gtk.Button(label="Cancel")
+      cancel = Gtk.Button(label="cancel")
       cancel.connect("clicked" ,lambda b: self.close())
       do = Gtk.Button(label=verb)
       do.add_css_class("destructive-action")
@@ -674,6 +687,22 @@ def build_window_class(Gtk ,GLib):
       box.append(scroller)
       if not (path__kept and self.load(path__kept ,is__quiet=True)):
         self.load("")
+
+    def list__name__set(self ,list__name):
+      """
+      The accounts to choose among, when one was made, renamed or
+      deallocated. The panel keeps its account and directory while the
+      account is among them, and otherwise goes to the window account's home.
+      """
+      if list__name == self.list__name: return
+      is__gone = self.account_name not in list__name
+      self.list__name = list__name
+      if is__gone: self.account_name = list__name[0]
+      self.is__following = True        # the drop-down is brought to the account, and does not choose it
+      self.account.set_model(Gtk.StringList.new([name__relative(name ,list__name[0]) for name in list__name]))
+      self.account.set_selected(list__name.index(self.account_name))
+      self.is__following = False
+      if is__gone: self.load("")
 
     def home(self):
       "the home of the account shown, where Eanpi serves it"
@@ -954,7 +983,7 @@ def build_window_class(Gtk ,GLib):
       super().__init__()
       self.resource = resource
       self.window_account = window_account
-      self.set_title(f"Account-Tree: {window_account.name}: files")
+      self.set_title(f"Account-Tree: {window_account.name}: {WINDOW__TITLE['files']}")
       list__name = list__account_below(window_account.name)
       box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL ,spacing=PAD,
         margin_top=PAD ,margin_bottom=PAD ,margin_start=PAD ,margin_end=PAD)
@@ -1044,6 +1073,12 @@ def build_window_class(Gtk ,GLib):
       for pane in self.pane:
         pane.reload()
 
+    def list__name__refresh(self):
+      "read the accounts again, after a change in the tree"
+      list__name = list__account_below(self.window_account.name)
+      for pane in self.pane:
+        pane.list__name__set(list__name)
+
     def pane__place(self):
       "the source's drop-down and frame in the left column, the destination's in the right"
       for column ,pane in ((0 ,self.pane[0]) ,(2 ,self.pane[1])):
@@ -1128,7 +1163,7 @@ def build_window_class(Gtk ,GLib):
       GLib.idle_add(lambda: self.text.scroll_to_mark(self.mark__end ,0.0 ,True ,0.0 ,1.0) and False)
 
     def report(self ,what ,list__line):
-      "a request's report: shown here, and kept in the main window's request log"
+      "a request's report: shown here, and kept in the initial window's request log"
       self.note(what ,list__line)
       if list__line != ["working ..."]:
         self.resource.report(what ,list__line)
@@ -1283,7 +1318,7 @@ def build_window_class(Gtk ,GLib):
   class PanelWindow(Gtk.Window):
     """
     A window of its own for one panel of a resource window, opened from the
-    main window's Open row. Its size is kept in the window's database when it
+    initial window or from another panel. Its size is kept in the window's database when it
     closes, and closing it tells the resource window, which stops filling
     the panel.
     """
@@ -1312,9 +1347,10 @@ def build_window_class(Gtk ,GLib):
 
   class ResourceWindow(PanelHelper ,Gtk.ApplicationWindow):
     """
-    The main window of an account: one line naming it, a button for each of
-    its child accounts, which enters it, the Open row, which opens each panel
-    in a window of its own, and the result of the last request.
+    The initial window of an account: one line naming it, the buttons
+    account, file and sound, each opening a window of its own, and the result
+    of the last request. It holds what those windows share, and makes every
+    request they ask for.
     """
 
     def __init__(self ,application ,window_account):
@@ -1324,9 +1360,10 @@ def build_window_class(Gtk ,GLib):
       self.state = WindowState.WindowState(window_account.home)
       self.map__window = {}             # key -> the window open for it
       self.list__files_window = []      # the files windows open; there can be several
-      self.child__box = None            # the panels' boxes, while their windows are open
-      self.child_state__label = []
+      self.account__box = None          # the panels' boxes, while their windows are open
+      self.account_state__label = []
       self.share__box = None
+      self.share__account = window_account    # the account the share window is of
       self.sound__box = None
       self.sound__sub = {}              # the Sound window's own windows open: key -> the box they are filled in
       self.aware__timer = None
@@ -1336,22 +1373,19 @@ def build_window_class(Gtk ,GLib):
       self.request__buffer = Gtk.TextBuffer()
       tag__make(self.request__buffer)
       self.request__end = self.request__buffer.create_mark("end" ,self.request__buffer.get_end_iter() ,False)
-      self.list__light__name = []
-      self.list__below__name = []       # every account below the window account, as last listed
+      self.list__below__name = list__account_below(window_account.name)    # with the window account, as last listed
 
       box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL ,spacing=PAD,
         margin_top=PAD ,margin_bottom=PAD ,margin_start=PAD ,margin_end=PAD)
       box.append(self.line__account())
-      box.append(self.panel__child_light())
       box.append(self.row__open())
       box.append(self.line__status())
       self.set_child(box)
-      size = self.state.size__of("main")
-      self.set_default_size(*(size or (640 ,-1)))
+      self.set_default_size(*(self.state.size__of(SIZE__INITIAL) or (480 ,-1)))
       self.request__load()
       self.connect("close-request" ,self.on_close)
 
-      GLib.timeout_add_seconds(STATE_REFRESH__SECONDS ,self.refresh_child_state)
+      GLib.timeout_add_seconds(STATE_REFRESH__SECONDS ,self.refresh_account_state)
       # the tree's notice: a change made anywhere in the tree, from another
       # window, a command, or the administrator, reaches this window
       self.notice = Notice.Watch(Notice.login__of_name(window_account.name))
@@ -1391,7 +1425,7 @@ def build_window_class(Gtk ,GLib):
       if window is not None:
         window.present()
         return window
-      builder = {"child": self.panel__child_account ,"make": self.panel__make ,"share": self.panel__share
+      builder = {"account": self.panel__account ,"make": self.panel__make ,"share": self.panel__share
                  ,"sound": self.panel__sound ,"request": self.panel__request ,"settings": self.panel__settings
                  ,**{k: (lambda k=k: self.panel__sound_part(k)) for k in LIST__SOUND_WINDOW}}.get(key)
       if builder is None: return None
@@ -1412,9 +1446,9 @@ def build_window_class(Gtk ,GLib):
     def window__closed(self ,key):
       "a panel's window closed: its panel is no longer filled"
       self.map__window.pop(key ,None)
-      if key == "child":
-        self.child__box = None
-        self.child_state__label = []
+      if key == "account":
+        self.account__box = None
+        self.account_state__label = []
       elif key == "share":
         self.share__box = None
       elif key == "sound":
@@ -1443,7 +1477,7 @@ def build_window_class(Gtk ,GLib):
 
     def on_close(self ,*_):
       "keep the size and the windows open, then close those windows with this one"
-      self.state.size__set("main" ,self.get_width() ,self.get_height())
+      self.state.size__set(SIZE__INITIAL ,self.get_width() ,self.get_height())
       self.state.open__set(list(self.map__window) + (["files"] if self.list__files_window else []))
       for window in list(self.map__window.values()) + list(self.list__files_window):
         window.close()
@@ -1490,7 +1524,7 @@ def build_window_class(Gtk ,GLib):
         self.status__label.set_text(f"the window keeps nothing between openings: {self.state.problem}")
 
     # ----------------------------------------------------------------------------
-    # the main window's parts
+    # the initial window's parts
 
     def line__account(self):
       name = self.window_account.name
@@ -1507,7 +1541,7 @@ def build_window_class(Gtk ,GLib):
       label.set_hexpand(True)
       line.append(label)
       settings = Gtk.Button(label="settings")
-      settings.set_tooltip_text("what this window does on a click with Shift held on a child account")
+      settings.set_tooltip_text("the command the run button gives an account, and what a file and a directory are opened with")
       settings.connect("clicked" ,lambda b: self.window__open("settings"))
       line.append(settings)
       return line
@@ -1515,37 +1549,28 @@ def build_window_class(Gtk ,GLib):
     def panel__settings(self):
       """
       The window's settings, kept in its state database for every window of
-      this account: what a click with Shift held on a child account's button
-      does. A terminal with the child's login shell, the default, or a command
-      run in the child, as the first thing the child's login shell does, with
-      no terminal: emacsclient -c, say, for an editor in place of a shell.
+      this account: the command the account window's run button runs in the
+      account of its row, as the first thing that account's login shell does,
+      with no terminal: emacsclient -c, say, for an editor in place of a
+      shell; and the commands the files window opens a file and a directory
+      with.
       """
       frame ,box = self.panel("Settings")
-      kind ,command = self.state.shift_click__of()
-      box.append(self.label("<b>Shift and a click on a child account</b>" ,markup=True))
-      terminal = Gtk.CheckButton(label="a terminal, with the child's login shell")
-      run = Gtk.CheckButton(label="run this command in the child, with no terminal:")
-      run.set_group(terminal)
-      (run if kind == "command" else terminal).set_active(True)
-      entry = Gtk.Entry(text=command ,placeholder_text='emacsclient -c -a ""' ,hexpand=True)
-      entry.set_tooltip_text("read as a line typed at the child's login shell; what it writes goes to the journal")
-      entry.set_sensitive(kind == "command")
+      box.append(self.label("<b>The run button of the account window runs</b>" ,markup=True))
+      entry = Gtk.Entry(text=self.state.run_command__of() ,placeholder_text='emacsclient -c -a ""' ,hexpand=True)
+      entry.set_tooltip_text("read as a line typed at the account's login shell; what it writes goes to the journal")
       def keep(*_):
-        is__command = run.get_active()
-        entry.set_sensitive(is__command)
-        text = entry.get_text().strip()
-        self.state.shift_click__set("command" if is__command and text else "terminal" ,text)
-      run.connect("toggled" ,keep)
+        self.state.run_command__set(entry.get_text())
+        self.account__fill()           # the run buttons are offered while there is a command
       entry.connect("changed" ,keep)
-      box.append(terminal)
-      box.append(self.row([run ,entry] ,is__expand=False))
-      box.append(self.label("A command runs as the first thing the child's login shell does, so it finds the programs a"
-                            " shell of the child would. It has no terminal: a program that needs one, as a shell does,"
-                            " belongs in the first choice. An empty command is the terminal." ,dim=True))
+      box.append(entry)
+      box.append(self.label("It runs as the first thing the account's login shell does, so it finds the programs a"
+                            " shell of the account would. It has no terminal: for a program that needs one, use enter."
+                            " While it is empty, run is greyed out." ,dim=True))
       box.append(self.label("<b>The files window opens</b>" ,markup=True))
       for name ,text ,tooltip in (("open" ,"a file with:" ,"double-click, open, and open in an entry's menu")
                                   ,("browse" ,"a directory with:" ,"browse, beside new folder, and browse in a directory's menu")):
-        # its own name: entry, above, is the Shift command's, which keep() reads when called
+        # its own name: entry, above, is the run command's, which keep() reads when called
         command__entry = Gtk.Entry(text=self.state.command__of(name) ,placeholder_text=WindowState.COMMAND__DEFAULT
                                    ,hexpand=True)
         command__entry.set_tooltip_text(f"{tooltip}; the path is added after the command")
@@ -1558,78 +1583,13 @@ def build_window_class(Gtk ,GLib):
                             " PATH is given by its full path." ,dim=True))
       return frame
 
-    def panel__child_light(self):
-      """
-      A button for each child account: clicked, it opens the child's window,
-      running under the child, to go down the tree; clicked with Shift held,
-      it opens a shell in the child, in a new terminal, or runs the command
-      Settings gives in the child. A number beside a name counts
-      the accounts below that child, at every depth; they are reached from
-      the child's own window.
-      """
-      frame ,self.light__box = self.panel("Child")
-      self.light__fill()
-      return frame
-
-    def light__fill(self):
-      box = self.light__box
-      box__clear(box)
-      list__child = sorted(AccountTree.list__child_account(self.window_account.name) ,key=lambda c: library_order(c.name))
-      self.list__light__name = [child.name for child in list__child]
-      self.list__below__name = list__account_below(self.window_account.name)[1:]
-      if not list__child:
-        box.append(self.label("(no child account)" ,dim=True))
-        return
-      flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE ,homogeneous=False ,max_children_per_line=8,
-                         column_spacing=PAD ,row_spacing=PAD)
-      for child in list__child:
-        count = len(list__account_below(child.name)) - 1
-        short = AccountTree.short_name(child.name)
-        button = Gtk.Button(label=short + (f"   {count}" if count else ""))
-        tooltip = f"open the window of {child.name}; with Shift, a shell in it"
-        if count:
-          tooltip += (f"; {count} account{'' if count == 1 else 's'} below it, reached from its window:"
-                      " Child account, then its name")
-        button.set_tooltip_text(tooltip)
-        self.child_click__attach(button ,child)
-        flow.append(button)
-      box.append(flow)
-
-    def child_click__attach(self ,button ,child):
-      """
-      A click on a child's button opens the child's window; with Shift held,
-      a shell in the child. A gesture in the capture phase notes whether
-      Shift is held as the button is pressed, before the button's own
-      handling, and the button's clicked signal acts on it.
-      """
-      from gi.repository import Gdk
-      held = {"shift": False}
-      gesture = Gtk.GestureClick(button=1)
-      gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-      def pressed(g ,n ,x ,y):
-        held["shift"] = bool(g.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK)
-      gesture.connect("pressed" ,pressed)
-      button.add_controller(gesture)
-      def clicked(b):
-        if held["shift"]:
-          kind ,command = self.state.shift_click__of()
-          if kind == "command" and command:
-            self.command__run(child ,command)
-          else:
-            self.enter(child)
-        else:
-          self.open_child_account(child)
-      button.connect("clicked" ,clicked)
-
     def row__open(self):
       line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL ,spacing=PAD)
-      line.append(self.label("Open"))
       for key ,text ,tooltip in (
-          ("child" ,"Child account" ,"each account below this one, with its window, its state, enter and deallocate; and making a child")
-          ,("make" ,"Make" ,"the kinds of resource that can be made for this account, by group")
-          ,("share" ,"Share" ,"the accounts this one is shared with, sharing with another, and ending a share")
-          ,("sound" ,"Sound" ,"the tree's buses, the grant box and permits of every account of the tree, the devices, and the volumes")
-          ,("files" ,"Files" ,"copy, move, open and share the files of this account and the accounts below it")):
+          ("account" ,"account" ,"this account and every account below it, with what can be done to each: its window, a"
+           " shell, a share, making a child, renaming and deallocating")
+          ,("files" ,"file" ,"copy, move, open and share the files of this account and the accounts below it")
+          ,("sound" ,"sound" ,"the tree's buses, the grant box and permits of every account of the tree, the devices, and the volumes")):
         # the login account owns the tree's sound; another account has no Sound window
         if key == "sound" and not self.is__login_window(): continue
         button = Gtk.Button(label=text)
@@ -1641,7 +1601,7 @@ def build_window_class(Gtk ,GLib):
     def line__status(self):
       self.status__label = Gtk.Label(xalign=0 ,hexpand=True ,ellipsize=Pango.EllipsizeMode.END)
       self.status__label.set_text("last: none yet")
-      log = Gtk.Button(label="Request log")
+      log = Gtk.Button(label="request log")
       log.set_tooltip_text("every request this window has made, kept between openings, with what was done or why it was refused")
       log.connect("clicked" ,lambda b: self.window__open("request"))
       return self.row([self.status__label ,log] ,is__expand=False)
@@ -1662,56 +1622,89 @@ def build_window_class(Gtk ,GLib):
       GLib.idle_add(lambda: text.scroll_to_mark(buffer.get_insert() ,0 ,False ,0 ,0) and False)
       return frame
 
-    def panel__child_account(self):
+    def panel__account(self):
       """
-      One row per account below the window account, depth first, each
-      followed by the accounts below it, as the files window and the Sound
-      window list them: a button with its name from the window account,
-      which opens its window, its state, enter and deallocate; and making a
-      child. An account is deallocated after every account below it. The
-      states are read again every few seconds, so a session starting or
-      ending shows without reopening the window.
+      One row for the window account, then one for each account below it,
+      depth first, each followed by the accounts below it, as the Sound and
+      files windows list them. In a row: the account's name, from the window
+      account; a button for each thing done to an account; and its state,
+      read again every few seconds, so a session starting or ending shows
+      without reopening the window. A button that does not apply to the
+      account is greyed out, and its tooltip says why.
       """
-      frame ,self.child__box = self.panel("Child account")
-      self.child__fill()
+      frame ,self.account__box = self.panel("Account")
+      self.account__fill()
       return frame
 
-    def child__fill(self):
-      box = self.child__box
-      if box is None: return             # the Child account window is not open
+    def list__account_button(self ,account ,has__below):
+      """
+      The buttons of the row of account, as (label ,what it does ,action
+      ,why it is greyed out when action is None). Every row has the same, in
+      one order, so each is a column.
+      """
+      name = account.name
+      is__own = name == self.window_account.name
+      command = self.state.run_command__of()
+      def below(action):
+        "action, on the row of an account below the window account; None on its own"
+        return None if is__own else lambda: action(account)
+      return (
+        ("window" ,f"open the window of {name}; it runs under {name}, with its authority"
+         ,below(self.window_of__open) ,"this is its window")
+        ,("enter" ,f"open a terminal with a login shell of {name}"
+          ,below(self.enter) ,"an account is entered from above it")
+        ,("run" ,f"run {command or 'the command settings gives'} in {name}, with no terminal"
+          ,below(lambda a: self.command__run(a ,command)) if command else None
+          ,"an account is entered from above it" if is__own else "settings, in the initial window, gives no command")
+        ,("share" ,f"the accounts {name} is shared with, sharing it with another, and ending a share"
+          ,lambda: self.share__open(account) ,"")
+        ,("make child" ,f"make an account below {name}" ,lambda: self.child_account__make(account) ,"")
+        ,("rename" ,f"give {name} another short name, and each account below it the name that follows"
+          ,below(self.rename) ,"an account is renamed from above it")
+        ,("deallocate" ,f"remove {name}: its processes end, its system account goes, its home is moved to account-deallocated"
+          " on its storage"
+          ,None if has__below else below(self.deallocate)
+          ,"an account is deallocated from above it" if is__own else "deallocate the accounts below it first"))
+
+    def account__fill(self):
+      box = self.account__box
+      if box is None: return             # the account window is not open
       box__clear(box)
-      self.child_state__label = []
-      state = "present" if self.window_account.home_exists else "not found"
-      box.append(self.label(f"home   {self.window_account.home}   ({state})" ,dim=True))
-      list__child = AccountTree.list__account_below(self.window_account.name)
-      if not list__child:
-        box.append(self.label("(none)" ,dim=True))
-      else:
-        grid = Gtk.Grid(column_spacing=PAD*2 ,row_spacing=PAD)
-        set__session = AccountTree.set__session__system_uid()
-        for i ,child in enumerate(list__child):
-          button = Gtk.Button(label=name__relative(child.name ,self.window_account.name))
-          button.get_child().set_xalign(0)
-          button.set_hexpand(True)
-          button.set_tooltip_text(f"open the resource window of {child.name}; it runs under {child.name}, with its authority")
-          button.connect("clicked" ,lambda b ,c=child: self.open_child_account(c))
-          grid.attach(button ,0 ,i ,1 ,1)
-          state = self.label(AccountTree.state(child ,set__session))
-          grid.attach(state ,1 ,i ,1 ,1)
-          self.child_state__label.append((child ,state))
-          grid.attach(self.option("enter" ,f"open a terminal with a login shell of {child.name}"
-                                  ,lambda c=child: self.enter(c)) ,2 ,i ,1 ,1)
-          grid.attach(self.option("deallocate"
-            ,f"remove {child.name}: its processes end, its system account goes, its home is moved to account-deallocated on its storage"
-            ,lambda c=child: self.deallocate(c)) ,3 ,i ,1 ,1)
-        box.append(grid)
-      box.append(self.option("make child account" ,f"make an account below {self.window_account.name}"
-                             ,self.child_account__make))
+      self.account_state__label = []
+      grid = Gtk.Grid(column_spacing=PAD ,row_spacing=PAD)
+      set__session = AccountTree.set__session__system_uid()
+      list__account = [self.window_account] + AccountTree.list__account_below(self.window_account.name)
+      set__parent = {AccountTree.parent_of(account.name) for account in list__account}
+      for i ,account in enumerate(list__account):
+        is__own = i == 0
+        label = self.label(account.name if is__own else name__relative(account.name ,self.window_account.name) ,wrap=False)
+        # right justified, as in the patch panel, so each name ends beside its row's buttons
+        label.set_xalign(1)
+        label.set_tooltip_text(f"{account.name}\nhome {account.home}, "
+                               f"{'present' if account.home_exists else 'not found'}\nsystem uid {account.uid}")
+        grid.attach(label ,0 ,i ,1 ,1)
+        list__button = self.list__account_button(account ,account.name in set__parent)
+        for column ,(text ,description ,action ,reason) in enumerate(list__button ,1):
+          button = self.option(text ,description ,action ,reason)
+          button.add_css_class("account-tree-compact")
+          grid.attach(button ,column ,i ,1 ,1)
+        state = self.label(AccountTree.state(account ,set__session) ,dim=True ,wrap=False)
+        state.set_margin_start(PAD)
+        grid.attach(state ,len(list__button) + 1 ,i ,1 ,1)
+        self.account_state__label.append((account ,state))
+      box.append(grid)
+      box.append(self.row([self.option("make resource" ,f"the kinds of resource that can be made for {self.window_account.name}, by group"
+                                       ,lambda: self.window__open("make"))] ,is__expand=False))
 
     def tree__fill(self):
-      "read again what a change in the tree changes: the child buttons, the Child account panel, and the sound"
-      self.light__fill()
-      self.child__fill()
+      "read again what a change in the tree changes: the account window, the files windows' accounts, the share and the sound"
+      self.list__below__name = list__account_below(self.window_account.name)
+      self.account__fill()
+      for window in self.list__files_window:
+        window.list__name__refresh()
+      if AccountTree.account(self.share__account.name) is None:
+        self.share__account = self.window_account    # the account shown was renamed or deallocated
+      self.share__fill()
       self.sound__fill()
 
     def notice__attach(self):
@@ -1740,35 +1733,31 @@ def build_window_class(Gtk ,GLib):
     def refresh(self):
       "read every open panel again, after a notice"
       self.is__refresh_due = False
-      self.light__fill()
-      self.child__fill()
-      self.share__fill()
-      self.sound__fill()
+      self.tree__fill()
       return False
 
-    def refresh_child_state(self):
+    def refresh_account_state(self):
       if not self.get_visible():
         self.notice.close()
         return False
       if self.notice__source is None and self.notice__attach():
         self.refresh()                 # the notice file was made, so a change was made
-      # an account made or deallocated from elsewhere, at any depth: the child
-      # buttons count the accounts below each child, and the Child account
-      # window lists them all
-      if list__account_below(self.window_account.name)[1:] != self.list__below__name:
-        self.light__fill()
-        self.child__fill()
+      # an account made, renamed or deallocated from elsewhere, at any depth
+      if list__account_below(self.window_account.name) != self.list__below__name:
+        self.tree__fill()
         return self.get_visible()
-      set__session = AccountTree.set__session__system_uid()
-      for child ,label in self.child_state__label:
-        label.set_text(AccountTree.state(child ,set__session))
+      if self.account_state__label:
+        set__session = AccountTree.set__session__system_uid()
+        for account ,label in self.account_state__label:
+          label.set_text(AccountTree.state(account ,set__session))
       return self.get_visible()       # False stops the timer once the window is closed
 
     def panel__share(self):
       """
-      The accounts the window account is shared with on this system, each
-      with a button ending the share, and sharing with another. A share
-      makes the member a member of the window account's own group.
+      The accounts one account, the window account or one below it, is shared
+      with on this system, each with a button ending the share, and sharing
+      with another. A share makes the member a member of the account's own
+      group. The account is the one whose share button was pressed last.
       """
       frame ,self.share__box = self.panel("Share")
       self.share__fill()
@@ -1778,9 +1767,9 @@ def build_window_class(Gtk ,GLib):
       box = self.share__box
       if box is None: return             # the Share window is not open
       box__clear(box)
-      name = self.window_account.name
+      name = self.share__account.name
       list__member = Share.list__member(name)
-      box.append(self.label(f"{AccountTree.short_name(name)} is shared with" ,dim=True))
+      box.append(self.label(f"{name} is shared with" ,dim=True))
       if not list__member:
         box.append(self.label("(no account)" ,dim=True))
       for member in list__member:
@@ -1796,16 +1785,22 @@ def build_window_class(Gtk ,GLib):
       button.connect("clicked" ,share)
       entry.connect("activate" ,share)
       box.append(self.row([entry ,button] ,is__expand=False))
-      box.append(self.label("to choose what a member can read, select it in the Files window and use share" ,dim=True))
+      box.append(self.label("to choose what a member can read, select it in the files window and use share" ,dim=True))
+
+    def share__open(self ,account):
+      "the share window, of account"
+      self.share__account = account
+      self.share__fill()                 # when it is open, of another account
+      self.window__open("share")
 
     def panel__make(self):
       """
       One button per group of resources. Each opens the window for making
       resources of that group for the window account.
       """
-      frame ,box = self.panel("Make")
+      frame ,box = self.panel("Make resource")
       for group ,list__kind in ResourceKind.list__kind__by_group():
-        button = Gtk.Button(label=ResourceKind.GROUP_TITLE[group])
+        button = Gtk.Button(label=group)
         button.set_tooltip_text(", ".join(kind.name for kind in list__kind))
         button.connect("clicked" ,lambda b ,g=group: self.open_make(g))
         box.append(button)
@@ -2806,13 +2801,32 @@ def build_window_class(Gtk ,GLib):
       def do(_):
         if self.request(f"deallocate {name}" ,composer.deallocate ,name) is not None:
           self.tree__fill()
-      AskWindow(self.parent__for("child") ,f"deallocate {name}"
+      AskWindow(self.parent__for("account") ,f"deallocate {name}"
         ,f"Deallocating {name} ends its processes, deletes its system account, and moves its home to "
          "account-deallocated on its storage, for the administrator to remove. Type its full name to deallocate it."
         ,"deallocate" ,do ,confirm=name ,placeholder=name).present()
 
-    def child_account__make(self):
-      parent = self.window_account.name
+    def rename(self ,account):
+      name = account.name
+      parent ,short = AccountTree.split_name(name)
+      count = len(AccountTree.list__account_below(name))
+      def do(text):
+        if not text or text == short: return
+        if AccountTree.SEPARATOR in text:
+          self.report(f"rename {name}" ,["not done: give the account's own name, without the middle dot; it keeps its parent"]); return
+        if self.request(f"rename {name} to {parent}{AccountTree.SEPARATOR}{text}" ,composer.account_rename ,name ,text) is not None:
+          self.tree__fill()
+      with__below = "" if not count else (f" The {count} account{'' if count == 1 else 's'} below it take"
+                                          f"{'s' if count == 1 else ''} the name that follows.")
+      AskWindow(self.parent__for("account") ,f"rename {name}"
+        ,f"The new own name of {name}, which stays below {parent}.{with__below} Programs running under"
+         f" {'it' if not count else 'them'} are ended first. Files, shares, sound settings and passwords are kept."
+         f" A path a program wrote into a file, as {account.home}/..., is not changed."
+        ,"rename" ,do ,placeholder="name" ,text=short).present()
+
+    def child_account__make(self ,account=None):
+      "make a child of account, or of the window account, as the make resource window's child account kind asks"
+      parent = (account or self.window_account).name
       def do(text):
         if not text: return
         if AccountTree.SEPARATOR in text:
@@ -2820,18 +2834,18 @@ def build_window_class(Gtk ,GLib):
         name = parent + AccountTree.SEPARATOR + text
         if self.request(f"make {name}" ,composer.make_child_account ,name) is not None:
           self.tree__fill()
-      AskWindow(self.parent__for("child") ,f"make a child account of {parent}"
+      AskWindow(self.parent__for("account") ,f"make a child account of {parent}"
         ,f"The new account's own name; it is made as {parent}·<name>." ,"make" ,do ,placeholder="name").present()
 
     def share__with(self ,text):
       member = self.name__expand(text) if text else None
       if member is None: return
-      name = self.window_account.name
+      name = self.share__account.name
       self.request(f"share {name} with {member}" ,composer.share_with ,name ,[member])
       self.share__fill()
 
     def share__remove(self ,member):
-      name = self.window_account.name
+      name = self.share__account.name
       self.request(f"end the share of {name} with {member}" ,composer.share_remove ,name ,[member])
       self.share__fill()
 
@@ -2839,10 +2853,10 @@ def build_window_class(Gtk ,GLib):
       MakeWindow(self.parent__for("make") ,group ,self).present()
 
     def command__run(self ,child ,command):
-      "ask the request gate to run command in the child, as Settings gives it for Shift and a click"
+      "ask the request gate to run command, which settings gives, in the child"
       self.request(f"run {command} in {child.name}" ,composer.command_run ,child.name ,command)
 
-    def open_child_account(self ,child):
+    def window_of__open(self ,child):
       "ask the request gate to start the child's window under the child"
       self.request(f"open the window of {child.name}" ,composer.window_open ,child.name)
 

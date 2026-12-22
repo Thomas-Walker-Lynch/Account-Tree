@@ -215,6 +215,40 @@ def below__not_in(system_db ,system_account__name ,list__state):
   finally:
     storage_db.close()
 
+def account__rename__problem(system_db ,name ,short_name):
+  """
+  The problems with giving the account name the short name short_name: the
+  name it makes, or the name of an account below it that follows, is in use
+  here or on the storage. The work function checks this and more again,
+  under StoragePlug.Lock.
+  """
+  name__new = name.rsplit(SEPARATOR ,1)[0] + SEPARATOR + short_name
+  if name__new == name:
+    return [f"{name} has that name already"]
+  try:
+    storage_db ,account = row__storage_account(system_db ,name)
+  except RecordError as error:
+    return [str(error)]
+  try:
+    list__problem = []
+    if account["name"] != name:
+      return [f"the storage account of {name} is named {account['name']}; only an account whose two names are the same is renamed"]
+    for a in storage_db.execute(
+        "WITH RECURSIVE below(database_uid) AS (SELECT ? UNION"
+        " SELECT a.database_uid FROM account a JOIN below b ON a.parent__database_uid = b.database_uid)"
+        " SELECT name FROM account WHERE database_uid IN below AND state != 'deallocated' ORDER BY name" ,(account["database_uid"],)):
+      each = name__new + a["name"][len(name):]
+      problem = valid_name(each)
+      if problem:
+        list__problem.append(f"{each}: {problem}")
+      elif storage_db.execute("SELECT 1 FROM account WHERE name = ?" ,(each,)).fetchone():
+        list__problem.append(f"{each} is in the storage database already")
+      elif sa.system_account(each) is not None or (DIRPA__HOME / each).exists():
+        list__problem.append(f"{each} exists already on this system")
+    return list__problem
+  finally:
+    storage_db.close()
+
 def child_account__make__problem(system_db ,account__asking ,name):
   """
   The problems with a request by account__asking to make the account name,

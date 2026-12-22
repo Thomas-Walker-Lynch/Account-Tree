@@ -20,6 +20,8 @@ and unplug take, so none runs while a storage is plugged in or unplugged. A
 work function reports through log; it returns None or False when it stops,
 having logged why.
 
+Renaming an account is in ChildAccount·Rename.py.
+
 Deallocating an account keeps its row in the storage database, as every
 database uid given out is kept, and renames it to the name of its home in
 account-deallocated/, <name>.<time>, so the name can be given to a new

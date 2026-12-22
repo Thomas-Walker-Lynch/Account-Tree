@@ -97,6 +97,19 @@ CREATE TABLE IF NOT EXISTS account_share (
   PRIMARY KEY (share__database_uid ,member__database_uid)
 );
 
+-- Each name a storage account had before it was renamed, a row for each
+-- account at each rename, those below the account renamed among them. A system
+-- the storage was not attached to at the time has the old name still; attach
+-- there finds it here, and gives its system account the name the storage
+-- account has now. See ChildAccount·Rename.py.
+CREATE TABLE IF NOT EXISTS account_rename (
+  id            INTEGER PRIMARY KEY,
+  database_uid  INTEGER NOT NULL,
+  name__before  TEXT NOT NULL,
+  name          TEXT NOT NULL,
+  renamed       TEXT NOT NULL
+);
+
 -- What a storage account's system account has that its home does not carry:
 -- its password, as /etc/shadow holds the hash, its password aging, comment
 -- and shell. Written at each unplug, from the system unplugged from, while the

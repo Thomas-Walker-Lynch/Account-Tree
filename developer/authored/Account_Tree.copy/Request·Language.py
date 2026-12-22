@@ -40,6 +40,12 @@ who asked and what the account tree allows. A journal holds one request.
                        asked with none below it: its processes are ended, its
                        system account goes, its uids are retired, and its home
                        is moved into account-deallocated/ on its storage
+  account_rename(account_name ,short_name)
+                       give account_name, an account below the one that asked,
+                       the short name short_name in place of its own, the part
+                       after its last '·', and so each account below it the
+                       name that follows: its processes are ended, and its
+                       home, system account and group take the new name
   share_with(account_name ,list__account_name)
                        share account_name with each account of the list: each
                        becomes a member of account_name's own group, on every
@@ -174,6 +180,7 @@ DEFINITION = {
                   ,["display" ,"text"]            # DISPLAY, as :0, for X programs; empty for none
                   ,["wayland_display" ,"text"]    # the Wayland socket's absolute path; empty for none
                   ,["xauthority" ,"text"]]]       # the X authority file's absolute path; empty for none
+    ,["short_name" ,"text"]
     ,["terminal_type" ,"text"]
     ,["session" ,["dictionary" ,["pty" ,"descriptor"]]]
     ,["list__account_name" ,["list" ,"text"]]
@@ -232,6 +239,7 @@ DEFINITION = {
     ,["format__command_run" ,["in" ,"account_name"] ,["in" ,"display"] ,["in" ,"command"]]
     ,["format__make_child_account" ,["in" ,"account_name"] ,["out" ,"made"]]
     ,["format__account" ,["in" ,"account_name"]]
+    ,["format__account_rename" ,["in" ,"account_name"] ,["in" ,"short_name"]]
     ,["format__share" ,["in" ,"account_name"] ,["in" ,"list__account_name"]]
     ,["format__sound_show" ,["in" ,"account_name"] ,["out" ,"sound"]]
     ,["format__sound_permit" ,["in" ,"account_name"] ,["in" ,"permit"]]
@@ -265,6 +273,7 @@ DEFINITION = {
     ,"command_run": "format__command_run"
     ,"make_child_account": "format__make_child_account"
     ,"deallocate": "format__account"
+    ,"account_rename": "format__account_rename"
     ,"share_with": "format__share"
     ,"share_remove": "format__share"
     ,"sound_show": "format__sound_show"

@@ -4,8 +4,10 @@ SystemAccount - reading and changing the accounts of this system
 
 Reading is done directly, through the C library's account functions, which
 Python's pwd and grp modules call. Changing accounts is, for now, done by the
-shadow suite's commands, useradd, userdel and groupdel, each wrapped in a
-function named for what it does here.
+shadow suite's commands, useradd, usermod, userdel and groupdel, each wrapped
+in a function named for what it does here; and, where the suite has no command
+that takes Account-Tree's names, by a direct function call,
+own_name__rename.
 
 In the future each change will be a direct function call: the files
 /etc/passwd, /etc/shadow, /etc/group and /etc/gshadow edited under the C
@@ -13,11 +15,13 @@ library's lock, lckpwdf, by writing each new file beside the old one and
 renaming it into place, so that a reader never sees a file half written.
 """
 
-import pwd ,grp ,subprocess
+import ctypes ,grp ,os ,pwd ,stat ,subprocess
 from pathlib import Path
 
 DIRPA__HOME = Path("/home")
 FPA__SHADOW = Path("/etc/shadow")
+# the files that name a group, and the subordinate ids of an account, first on the line
+LIST__FPA__OWN_NAME = (Path("/etc/group") ,Path("/etc/gshadow") ,Path("/etc/subuid") ,Path("/etc/subgid"))
 
 
 class SystemAccountError(Exception):
@@ -151,6 +155,55 @@ def system_account__make(name ,system_uid ,setting=None):
       chage += [flag ,"-1"]
   if chage:
     run_shadow(["chage"] + chage + [name])
+
+def system_account__rename(name ,name__new):
+  """
+  Give a system account the name name__new and the home /home/<name__new>,
+  which is not made or moved, and put name__new in place of name in each
+  group it is a member of. Its own group keeps its name until
+  own_name__rename. usermod refuses while the account has a process.
+  """
+  run_shadow(["usermod" ,"--badname" ,"-l" ,name__new ,"-d" ,str(DIRPA__HOME / name__new) ,name])
+
+def own_name__rename(name ,name__new):
+  """
+  Give the group name the name name__new, its gid and members kept, and with
+  it the lines of name in /etc/subuid and /etc/subgid, which usermod leaves.
+
+  A direct function call, as groupmod refuses a name holding '·' and, unlike
+  useradd and usermod, has no --badname. The files are changed under the C
+  library's lock, lckpwdf, which the shadow suite takes too; each new file is
+  written beside the old one and renamed into place.
+  """
+  libc = ctypes.CDLL(None ,use_errno=True)
+  if libc.lckpwdf() != 0:
+    raise SystemAccountError("the lock on the account files, lckpwdf, was not given; another program is changing them")
+  try:
+    for fpa in LIST__FPA__OWN_NAME:
+      if fpa.exists(): line_name__replace(fpa ,name ,name__new)
+  finally:
+    libc.ulckpwdf()
+
+def line_name__replace(fpa ,name ,name__new):
+  "replace the first field of each line of fpa that is name with name__new; the file keeps its owner and mode"
+  old ,new = name.encode("utf-8") + b":" ,name__new.encode("utf-8") + b":"
+  content = fpa.read_bytes()
+  changed = b"".join(new + line[len(old):] if line.startswith(old) else line for line in content.splitlines(keepends=True))
+  if changed == content: return
+  st = os.lstat(fpa)
+  fpa__temporary = fpa.with_name(fpa.name + ".Account-Tree")
+  try:
+    os.unlink(fpa__temporary)      # one left by an interruption
+  except FileNotFoundError:
+    pass
+  fd = os.open(fpa__temporary ,os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC ,0o600)
+  with os.fdopen(fd ,"wb") as file:
+    file.write(changed)
+    file.flush()
+    os.fchown(fd ,st.st_uid ,st.st_gid)
+    os.fchmod(fd ,stat.S_IMODE(st.st_mode))
+    os.fsync(fd)
+  os.replace(fpa__temporary ,fpa)
 
 def system_account__delete(name):
   """

@@ -28,6 +28,11 @@ the definition in Request·Language.py. They are LIST__CHECK:
                                       account above it allow one more
                  deallocate           the account is below it, and every
                                       account below that one is deallocated
+                 account_rename       the account is below it, active, with its
+                                      home mounted; the short name is one
+                                      part of a name, and neither the name it
+                                      makes, nor that of any account below,
+                                      is in use
                  file_share           the sharing account and each member are
                  file_unshare         the asking account or below it, the
                                       sharing account with its home mounted
@@ -131,6 +136,14 @@ def command__problem(command):
     return f"the command is longer than {COMMAND__BYTE_MAX} bytes"
   return None
 
+def short_name__problem(short_name):
+  "why short_name cannot be the last part of an account name, or None"
+  if SEPARATOR in short_name:
+    return f"a short name holds no '{SEPARATOR}'; an account keeps its parent"
+  if has__control(short_name) or "\0" in short_name:
+    return "it holds a control character"
+  return valid_name(short_name)
+
 def file_path__problem(value):
   "a path a file request names, absolute or from an account's home; empty is the home"
   if len(value) > FILE_PATH__LENGTH_MAX:
@@ -210,6 +223,16 @@ def check_language(list__instruction_view ,data ,constraint ,gate_invoking_accou
     problem = valid_name(literal(view)[0])
     if problem:
       list__problem.append(f"@{view.index} deallocate: account {clean(repr(literal(view)[0]))}: {problem}")
+  elif view.operation == "account_rename":
+    at = f"@{view.index} account_rename: "
+    account_name ,short_name = literal(view)
+    problem = valid_name(account_name) or (None if SEPARATOR in account_name else
+              "it is a login account, which the administrator names")
+    if problem:
+      list__problem.append(at + f"account {clean(repr(account_name))}: {problem}")
+    problem = short_name__problem(short_name)
+    if problem:
+      list__problem.append(at + f"the short name {clean(repr(short_name))}: {problem}")
   elif view.operation in ("share_with" ,"share_remove"):
     at = f"@{view.index} {view.operation}: "
     account_name ,list__member = literal(view)
@@ -404,6 +427,9 @@ def check_record(list__instruction_view ,data ,constraint ,gate_invoking_account
           if below:
             found = [f"accounts below {value[0]} remain; deallocate them first: {', '.join(below)}"]
         list__problem += [at + p for p in found]
+      elif view.operation == "account_rename":
+        found = record.account__below(system_db ,gate_invoking_account ,value[0])
+        list__problem += [at + p for p in found or record.account__rename__problem(system_db ,value[0] ,value[1])]
       elif view.operation in ("file_share" ,"file_unshare" ,"file_delete" ,"file_rename" ,"file_directory_make"):
         account_name = value[0]
         if account_name != gate_invoking_account:
